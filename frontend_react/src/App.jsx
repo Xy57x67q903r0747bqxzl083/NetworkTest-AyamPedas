@@ -1,9 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
-import QRCode from "qrcode";
+import React, { useEffect, useState } from "react";
 import "./styles/dashboard.css";
 import {
   PYTHON_SCRIPTS,
-  evaluateRfSignal,
   evaluateServiceExperience,
 } from "./data/diagnosticsData";
 import ServerPickerModal, {
@@ -150,16 +148,10 @@ export default function App() {
     }
   });
   const [logCopied, setLogCopied] = useState(false);
+  const [historyCleared, setHistoryCleared] = useState(false);
 
   const [probeRunning, setProbeRunning] = useState(false);
   const [probeRows, setProbeRows] = useState([]);
-
-  const [ssidInput, setSsidInput] = useState("");
-  const [passInput, setPassInput] = useState("");
-  const [qrUrl, setQrUrl] = useState("");
-  const [rsrp, setRsrp] = useState(-88);
-  const [rsrq, setRsrq] = useState(-11);
-  const [sinr, setSinr] = useState(14);
 
   const [scriptId, setScriptId] = useState(PYTHON_SCRIPTS[0].id);
   const [pktRunning, setPktRunning] = useState(false);
@@ -208,23 +200,6 @@ export default function App() {
 
     return () => clearInterval(id);
   }, [pktRunning, scriptId]);
-
-  const wifiPayload = useMemo(() => {
-    if (!ssidInput.trim()) return `http://${window.location.host || "localhost:5173"}`;
-    const cleanSsid = ssidInput.replace(/([\\;,:"])/g, "\\$1");
-    const cleanPass = passInput.replace(/([\\;,:"])/g, "\\$1");
-    return `WIFI:T:WPA;S:${cleanSsid};P:${cleanPass};H:false;;`;
-  }, [ssidInput, passInput]);
-
-  useEffect(() => {
-    let active = true;
-    QRCode.toDataURL(wifiPayload, { width: 176, margin: 2 })
-      .then((u) => active && setQrUrl(u))
-      .catch(() => active && setQrUrl(""));
-    return () => {
-      active = false;
-    };
-  }, [wifiPayload]);
 
   const effectiveDownUrl = customDownUrl.trim() || selectedServer.downUrl;
 
@@ -294,7 +269,7 @@ export default function App() {
       setSpeedResult(finalData);
       setLiveMbps(dl);
       setApiLogs((prev) => {
-        const next = [{ id: Date.now(), ...finalData }, ...prev].slice(0, 20);
+        const next = [{ id: Date.now(), ...finalData }, ...prev].slice(0, 30);
         try {
           localStorage.setItem("nt_api_structured_logs_v1", JSON.stringify(next));
         } catch {
@@ -314,7 +289,7 @@ export default function App() {
       setSavedNotice("Jalankan uji kecepatan dulu sebelum menyimpan.");
       return;
     }
-    setSavedNotice("Hasil sudah tercatat di log terstruktur (tersimpan otomatis).");
+    setSavedNotice("Hasil sudah tercatat di History (tersimpan otomatis).");
   };
 
   const handleCopyStructuredLogs = async () => {
@@ -330,6 +305,17 @@ export default function App() {
     } catch {
       setLogCopied(false);
     }
+  };
+
+  const handleClearHistory = () => {
+    setApiLogs([]);
+    try {
+      localStorage.removeItem("nt_api_structured_logs_v1");
+    } catch {
+      // abaikan error storage
+    }
+    setHistoryCleared(true);
+    setTimeout(() => setHistoryCleared(false), 1500);
   };
 
   const handleCopyPacketLogs = async () => {
@@ -370,7 +356,6 @@ export default function App() {
       })
     : null;
 
-  const rfEval = evaluateRfSignal(Number(rsrp), Number(rsrq), Number(sinr));
   const lossPct = pktStats.total > 0 ? ((pktStats.loss / pktStats.total) * 100).toFixed(1) : "0.0";
 
   const goTab = (tab) => {
@@ -625,59 +610,6 @@ export default function App() {
         </section>
       )}
 
-      {activeView === "qr" && (
-        <section className="nt-panel">
-          <div className="nt-panel-head">
-            <h2 className="nt-panel-title">QR WiFi &amp; Sinyal RF</h2>
-            <span className="nt-chip-soft">{rfEval.grade}</span>
-          </div>
-          <p className="nt-panel-desc">
-            Browser tidak membaca SSID otomatis; isi SSID &amp; sandi WiFi untuk membuat QR yang bisa di-scan.
-          </p>
-
-          <input
-            className="nt-input-light"
-            placeholder="SSID WiFi"
-            value={ssidInput}
-            onChange={(e) => setSsidInput(e.target.value)}
-          />
-          <input
-            type="password"
-            className="nt-input-light"
-            style={{ marginTop: 8 }}
-            placeholder="Password WiFi"
-            value={passInput}
-            onChange={(e) => setPassInput(e.target.value)}
-          />
-
-          {qrUrl && (
-            <div style={{ marginTop: 12, textAlign: "center" }}>
-              <img src={qrUrl} alt="QR Code" style={{ width: 156, height: 156, borderRadius: 12 }} />
-              <div className="nt-panel-desc" style={{ marginTop: 6 }}>{wifiPayload}</div>
-            </div>
-          )}
-
-          <div className="nt-stats-grid">
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">RSRP (dBm)</div>
-              <input type="number" className="nt-input-light" value={rsrp} onChange={(e) => setRsrp(e.target.value)} />
-            </div>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">RSRQ (dB)</div>
-              <input type="number" className="nt-input-light" value={rsrq} onChange={(e) => setRsrq(e.target.value)} />
-            </div>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">SINR (dB)</div>
-              <input type="number" className="nt-input-light" value={sinr} onChange={(e) => setSinr(e.target.value)} />
-            </div>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Kualitas</div>
-              <div className="nt-stat-num">{rfEval.grade}</div>
-            </div>
-          </div>
-        </section>
-      )}
-
       {activeView === "monitor" && (
         <section className="nt-panel">
           <div className="nt-panel-head">
@@ -738,6 +670,62 @@ export default function App() {
               pktLogs.slice(0, 12).map((l, i) => (
                 <div key={i} className="nt-log-entry">
                   {l}
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      )}
+
+      {activeView === "history" && (
+        <section className="nt-panel">
+          <div className="nt-panel-head">
+            <h2 className="nt-panel-title">History Uji Jaringan</h2>
+            <span className="nt-chip-soft">{apiLogs.length} Riwayat</span>
+          </div>
+          <p className="nt-panel-desc">
+            Daftar riwayat hasil uji kecepatan (Download, Upload, Ping, Jitter, dan server) yang tersimpan di browser.
+          </p>
+
+          <div className="nt-mini-row" style={{ marginTop: 0 }}>
+            <button
+              type="button"
+              className="nt-btn-fast"
+              onClick={handleCopyStructuredLogs}
+            >
+              {logCopied ? "CSV Tersalin" : "Salin CSV"}
+            </button>
+            <button
+              type="button"
+              className="nt-btn-fast"
+              onClick={handleClearHistory}
+            >
+              {historyCleared ? "Riwayat Dihapus" : "Hapus History"}
+            </button>
+          </div>
+
+          <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+            {apiLogs.length === 0 ? (
+              <div className="nt-stat-box" style={{ textAlign: "left" }}>
+                <div className="nt-stat-label">Belum ada history pengujian</div>
+                <div className="nt-panel-desc" style={{ marginTop: 4 }}>
+                  Jalankan uji kecepatan di tab beranda agar hasilnya otomatis tercatat di sini.
+                </div>
+              </div>
+            ) : (
+              apiLogs.map((item) => (
+                <div key={item.id} className="nt-stat-box" style={{ textAlign: "left" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <strong style={{ fontSize: "0.9rem", color: "#1f1d1b" }}>
+                      ↓ {item.downloadMbps} Mbps • ↑ {item.uploadMbps !== null ? `${item.uploadMbps} Mbps` : "SKIP"}
+                    </strong>
+                    <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "#5c5752" }}>
+                      {item.checkedAt}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: "0.78rem", color: "#5c5752", marginTop: 4 }}>
+                    {item.networkTag || "Internet Rakyat"} • {item.server} • Ping {item.pingMs} ms • Jitter {item.jitterMs} ms
+                  </div>
                 </div>
               ))
             )}
@@ -832,19 +820,19 @@ export default function App() {
           </button>
           <button
             type="button"
-            className={`nt-dock-btn ${activeView === "qr" ? "active" : ""}`}
-            onClick={() => goTab("qr")}
-            title="QR & RF"
+            className={`nt-dock-btn ${activeView === "monitor" ? "active" : ""}`}
+            onClick={() => goTab("monitor")}
+            title="Monitor Paket"
           >
-            [◫]
+            ▮▮▮
           </button>
           <button
             type="button"
-            className={`nt-dock-btn ${activeView === "monitor" ? "active" : ""}`}
-            onClick={() => goTab("monitor")}
-            title="Monitor"
+            className={`nt-dock-btn ${activeView === "history" ? "active" : ""}`}
+            onClick={() => goTab("history")}
+            title="History"
           >
-            ▮▮▮
+            🕒
           </button>
         </nav>
       </div>
@@ -859,8 +847,8 @@ export default function App() {
             <div className="nt-stats-grid">
               <button type="button" className="nt-btn-coral" onClick={() => goTab("home")}>Uji Kecepatan</button>
               <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("console")}>Log &amp; Endpoint</button>
-              <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("qr")}>QR WiFi &amp; RF</button>
               <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("monitor")}>Monitor Paket</button>
+              <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("history")}>History</button>
             </div>
           </div>
         </div>
