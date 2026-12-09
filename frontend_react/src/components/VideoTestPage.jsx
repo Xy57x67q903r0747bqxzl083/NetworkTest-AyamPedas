@@ -494,17 +494,41 @@ export default function VideoTestPage({ onSaveResult }) {
         </div>
 
         {/* Resolusi YouTube 240p - 2160p otomatis ke video */}
-        <div style={{ marginTop: 12 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-            <span style={{ fontSize: "0.78rem", fontWeight: 800, color: "#1f1d1b" }}>
+        <div style={{ marginTop: 18, marginBottom: 14, paddingTop: 4 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+              gap: 12,
+              marginBottom: 12,
+              padding: "2px 2px",
+            }}
+          >
+            <span
+              style={{
+                fontSize: "0.8rem",
+                fontWeight: 800,
+                lineHeight: 1.35,
+                color: "#1f1d1b",
+              }}
+            >
               Resolusi YouTube (240p–2160p)
             </span>
-            <span style={{ fontSize: "0.74rem", fontWeight: 700, color: "#ff6b57" }}>
+            <span
+              style={{
+                fontSize: "0.74rem",
+                fontWeight: 700,
+                lineHeight: 1.35,
+                textAlign: "right",
+                color: "#ff6b57",
+              }}
+            >
               Beban {activeResObj.ytBitrateMbps} Mbps • Min. {activeResObj.minReqMbps} Mbps
             </span>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginTop: 4 }}>
             {YT_RESOLUTIONS.map((r) => {
               const isSelected = activeResId === r.id;
               return (
