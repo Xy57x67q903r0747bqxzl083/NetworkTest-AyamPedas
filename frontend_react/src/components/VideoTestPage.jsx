@@ -481,58 +481,6 @@ export default function VideoTestPage({ onSaveResult }) {
             </button>
 
             <button
-              type="button"
-              className="ir-pill-btn"
-              style={{ justifyContent: "center", padding: "10px" }}
-              onClick={handleSave}
-              disabled={!report || savedNotice}
-            >
-              {savedNotice ? <Check size={14} /> : <BookmarkPlus size={14} />}
-              {savedNotice ? "Tersimpan di History" : "Simpan Hasil Test"}
-            </button>
-          </div>
-        </div>
-
-        {/* Resolusi YouTube 240p - 2160p otomatis ke video */}
-        <div style={{ marginTop: 18, marginBottom: 14, paddingTop: 4 }}>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "flex-start",
-              gap: 12,
-              marginBottom: 12,
-              padding: "2px 2px",
-            }}
-          >
-            <span
-              style={{
-                fontSize: "0.8rem",
-                fontWeight: 800,
-                lineHeight: 1.35,
-                color: "#1f1d1b",
-              }}
-            >
-              Resolusi YouTube (240p–2160p)
-            </span>
-            <span
-              style={{
-                fontSize: "0.74rem",
-                fontWeight: 700,
-                lineHeight: 1.35,
-                textAlign: "right",
-                color: "#ff6b57",
-              }}
-            >
-              Beban {activeResObj.ytBitrateMbps} Mbps • Min. {activeResObj.minReqMbps} Mbps
-            </span>
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginTop: 4 }}>
-            {YT_RESOLUTIONS.map((r) => {
-              const isSelected = activeResId === r.id;
-              return (
-                <button
                   key={r.id}
                   type="button"
                   disabled={phase === "running" || resRunner.running}
@@ -545,25 +493,17 @@ export default function VideoTestPage({ onSaveResult }) {
                     gap: 3,
                     padding: "10px 8px",
                     borderRadius: 12,
-                    border: isSelected ? "1.5px solid #ff6b57" : "1px solid #e6dfd5",
-                    backgroundColor: isSelected ? "#fff5f3" : "#ffffff",
+                    border: isSelected ? "1.5px solid #ff6b57" : "1px solid #dfd7cc",
+                    background: isSelected ? "#fff4f2" : "#ffffff",
                     color: isSelected ? "#ff6b57" : "#1f1d1b",
                     cursor: phase === "running" || resRunner.running ? "not-allowed" : "pointer",
                     opacity: phase === "running" || resRunner.running ? 0.6 : 1,
-                    transition: "all 0.15s ease",
                   }}
                 >
-                  <strong style={{ fontSize: "0.82rem", fontWeight: 800, lineHeight: 1.2 }}>
+                  <span style={{ fontSize: "0.82rem", fontWeight: 800, lineHeight: 1.2, color: isSelected ? "#ff6b57" : "#1f1d1b" }}>
                     {r.label}
-                  </strong>
-                  <span
-                    style={{
-                      fontSize: "0.68rem",
-                      fontWeight: 600,
-                      lineHeight: 1.2,
-                      color: isSelected ? "#e05543" : "#5c564f",
-                    }}
-                  >
+                  </span>
+                  <span style={{ fontSize: "0.68rem", fontWeight: 700, lineHeight: 1.2, color: isSelected ? "#e05543" : "#57524c" }}>
                     ≥ {r.minReqMbps} Mbps
                   </span>
                 </button>
