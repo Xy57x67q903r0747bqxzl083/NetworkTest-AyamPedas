@@ -165,6 +165,8 @@ export default function App() {
   const [pktRunning, setPktRunning] = useState(false);
   const [pktStats, setPktStats] = useState({ total: 0, ok: 0, loss: 0 });
   const [pktLogs, setPktLogs] = useState([]);
+  const [pktLogModalOpen, setPktLogModalOpen] = useState(false);
+  const [pktCopied, setPktCopied] = useState(false);
 
   const { history, runCheck } = useLatencyCheck();
 
@@ -178,6 +180,10 @@ export default function App() {
   useEffect(() => {
     if (!pktRunning) return undefined;
     const selected = PYTHON_SCRIPTS.find((s) => s.id === scriptId) || PYTHON_SCRIPTS[0];
+    let seq = 0;
+    let okAcc = 0;
+    let lossAcc = 0;
+
     const id = setInterval(async () => {
       const t0 = performance.now();
       let ok = true;
@@ -190,18 +196,16 @@ export default function App() {
         ok = false;
       }
       const rtt = Math.round(performance.now() - t0);
-      setPktStats((prev) => {
-        const total = prev.total + 1;
-        const okCount = ok ? prev.ok + 1 : prev.ok;
-        const lossCount = ok ? prev.loss : prev.loss + 1;
-        const lossPct = ((lossCount / total) * 100).toFixed(1);
-        setPktLogs((old) => [
-          `[${new Date().toLocaleTimeString("id-ID")}] ${selected.title} #${total} ${ok ? `${rtt}ms` : "DROP"} (${lossPct}%)`,
-          ...old,
-        ].slice(0, 10));
-        return { total, ok: okCount, loss: lossCount };
-      });
+      seq += 1;
+      if (ok) okAcc += 1;
+      else lossAcc += 1;
+      const lossPctNow = ((lossAcc / seq) * 100).toFixed(1);
+      const line = `[${new Date().toLocaleTimeString("id-ID", { hour12: false })}] ${selected.title} #${seq} ${ok ? `${rtt}ms` : "DROP"} (${lossPctNow}%)`;
+
+      setPktStats({ total: seq, ok: okAcc, loss: lossAcc });
+      setPktLogs((old) => [line, ...old].slice(0, 100));
     }, selected.intervalMs);
+
     return () => clearInterval(id);
   }, [pktRunning, scriptId]);
 
@@ -325,6 +329,17 @@ export default function App() {
       setTimeout(() => setLogCopied(false), 1600);
     } catch {
       setLogCopied(false);
+    }
+  };
+
+  const handleCopyPacketLogs = async () => {
+    if (!pktLogs.length) return;
+    try {
+      await navigator.clipboard.writeText(pktLogs.join("\n"));
+      setPktCopied(true);
+      setTimeout(() => setPktCopied(false), 1600);
+    } catch {
+      setPktCopied(false);
     }
   };
 
@@ -667,7 +682,18 @@ export default function App() {
         <section className="nt-panel">
           <div className="nt-panel-head">
             <h2 className="nt-panel-title">Monitor Paket</h2>
-            <span className="nt-chip-soft">Loss {lossPct}%</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span className="nt-chip-soft">Loss {lossPct}%</span>
+              <button
+                type="button"
+                className="nt-chip-soft"
+                onClick={() => setPktLogModalOpen(true)}
+                title="Buka Semua Log Berjalan"
+                aria-label="Buka Semua Log Berjalan"
+              >
+                ⛶ Buka ({pktLogs.length})
+              </button>
+            </div>
           </div>
           <p className="nt-panel-desc">Pantau total paket, paket berjalan, dan paket hilang.</p>
 
@@ -706,9 +732,69 @@ export default function App() {
           </button>
 
           <div className="nt-log-box">
-            {pktLogs.length === 0 ? "Belum ada log paket." : pktLogs.map((l, i) => <div key={i}>{l}</div>)}
+            {pktLogs.length === 0 ? (
+              "Belum ada log paket."
+            ) : (
+              pktLogs.slice(0, 12).map((l, i) => (
+                <div key={i} className="nt-log-entry">
+                  {l}
+                </div>
+              ))
+            )}
           </div>
         </section>
+      )}
+
+      {pktLogModalOpen && (
+        <div className="nt-sheet-backdrop" onClick={() => setPktLogModalOpen(false)}>
+          <div
+            className="nt-sheet"
+            style={{ maxHeight: "86vh", display: "flex", flexDirection: "column" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="nt-panel-head">
+              <h2 className="nt-panel-title">Log Paket Berjalan ({pktLogs.length})</h2>
+              <button
+                type="button"
+                className="nt-chip-soft"
+                onClick={() => setPktLogModalOpen(false)}
+              >
+                Tutup
+              </button>
+            </div>
+
+            <div className="nt-mini-row">
+              <button type="button" className="nt-btn-fast" onClick={handleCopyPacketLogs}>
+                {pktCopied ? "Log Tersalin" : "Salin Semua Log"}
+              </button>
+              <button
+                type="button"
+                className="nt-btn-fast"
+                onClick={() => {
+                  setPktLogs([]);
+                  setPktStats({ total: 0, ok: 0, loss: 0 });
+                }}
+              >
+                Bersihkan Log
+              </button>
+            </div>
+
+            <div
+              className="nt-log-box"
+              style={{ flex: 1, maxHeight: "62vh", overflowY: "auto", marginTop: 10 }}
+            >
+              {pktLogs.length === 0 ? (
+                <div>Belum ada log paket yang berjalan.</div>
+              ) : (
+                pktLogs.map((line, idx) => (
+                  <div key={idx} className="nt-log-entry">
+                    {line}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       <ServerPickerModal
