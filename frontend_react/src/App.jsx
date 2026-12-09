@@ -194,14 +194,7 @@ export default function App() {
         logs: nextLogs,
       };
 
-      setMonitorHistory((prev) => {
-        const withoutCurrent = prev.filter((item) => item.id !== sessionId);
-        const next = [entry, ...withoutCurrent].slice(0, 30);
-        try {
-          localStorage.setItem("ir_monitor_sessions_v1", JSON.stringify(next));
-        } catch {}
-        return next;
-      });
+      // Disimpan ke History hanya saat tombol Simpan Hasil diklik
     }, sel.intervalMs);
 
     return () => clearInterval(timer);
@@ -317,6 +310,48 @@ export default function App() {
       } catch {}
       return next;
     });
+  };
+
+  const [pktSavedNotice, setPktSavedNotice] = useState(false);
+
+  const handleSaveMonitorResult = () => {
+    if (pktRun || pktStats.total === 0) return;
+    const activeScript = PYTHON_SCRIPTS.find((s) => s.id === scriptId) || { title: scriptId };
+    const now = new Date();
+    const checkedDateIso = now.toISOString().slice(0, 10);
+    const checkedDate = now.toLocaleDateString("id-ID");
+    const checkedAt = now.toLocaleTimeString("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    const statusText = pktStats.loss === 0 ? "Stabil" : "Ada Loss";
+
+    const manualEntry = {
+      id: `pkt-${Date.now()}`,
+      type: "monitor",
+      script: activeScript.title,
+      networkTag: typeof networkTag !== "undefined" ? networkTag : "Monitor",
+      startedAt: checkedAt,
+      checkedDateIso,
+      checkedDate,
+      total: pktStats.total,
+      ok: pktStats.ok,
+      loss: pktStats.loss,
+      lossPct: Number(lossRate),
+      lastDetail: `Hasil #${pktStats.total} (${statusText}) • Loss ${pktStats.loss} (${lossRate}%)`,
+      checkedAt,
+      logs: [...pktLogs],
+    };
+
+    setMonitorHistory((prev) => {
+      const next = [manualEntry, ...prev].slice(0, 30);
+      try {
+        localStorage.setItem("ir_monitor_sessions_v1", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setPktSavedNotice(true);
   };
 
   const handleClearAllHistory = () => {
