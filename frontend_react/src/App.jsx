@@ -30,7 +30,7 @@ import {
   streamDownloadRealtime,
   runUploadRealtime,
 } from "./services/realtimeSpeedService";
-import PaketTabBersih from "./components/PaketTabBersih";
+import MonitorPaketMandiri from "./components/MonitorPaketMandiri";
 
 function getNowStamp() {
   const now = new Date();
@@ -514,7 +514,7 @@ export default function App() {
       {view === "monitor" && <MonitorPaketView onSaveResult={handleSaveMonitorResult} />}
 
       {view !== "home" && view !== "video" && view !== "monitor" && (
-        <PaketTabBersih />
+        <MonitorPaketMandiri />
       )}
 
       <nav className="ir-dock-nav" aria-label="Navigasi">
