@@ -1,16 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import {
-  BookmarkPlus,
-  Check,
-  Film,
-  Laptop,
-  Play,
-  RotateCcw,
-  Smartphone,
-  Tablet,
-  Tv,
-  Wifi,
-} from "lucide-react";
+import { BookmarkPlus, Check, Film, Laptop, Play, RotateCcw, Smartphone, Tablet, Tv, Wifi } from "lucide-react";
 
 const STAGES = [
   { key: "adaptive", label: "Menguji bitrate adaptif YouTube...", pct: 33, durationMs: 1400 },
@@ -438,6 +427,246 @@ export default function VideoTestPage({ onSaveResult }) {
       </div>
 
       {/* Kartu bawah: Kontrol & Resolusi */}
+      <div
+        className="ir-card"
+        style={{
+          padding: 16,
+          background: "#fffaf5",
+          color: "#141210",
+          borderRadius: 24,
+          border: "1px solid #e6dfd5",
+        }}
+      >
+        <button
+          type="button"
+          className="ir-primary-btn"
+          style={{ width: "100%", justifyContent: "center", padding: "12px 16px", marginBottom: 10 }}
+          onClick={startMainVideoTest}
+          disabled={phase === "running" || resRunner.running}
+        >
+          <Play size={16} />
+          {phase === "running" ? "Sedang Menguji Video..." : "Mulai Uji Video"}
+        </button>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
+          <button
+            type="button"
+            className="ir-pill-btn"
+            style={{ justifyContent: "center", padding: "10px" }}
+            onClick={() => runYouTubeResolutionAuto(activeResId)}
+            disabled={phase === "running" || resRunner.running}
+          >
+            <Film size={14} />
+            {resRunner.running ? `Uji ${activeResObj.label}...` : "Test Resolusi Video"}
+          </button>
+
+          <button
+            type="button"
+            className="ir-pill-btn"
+            style={{ justifyContent: "center", padding: "10px" }}
+            onClick={handleSave}
+            disabled={!report && !resReport}
+          >
+            <BookmarkPlus size={14} />
+            {savedNotice ? "Tersimpan" : "Simpan Hasil Test"}
+          </button>
+        </div>
+
+        <div
+          style={{
+            marginTop: 4,
+            marginBottom: 12,
+            paddingBottom: 10,
+            borderBottom: "1px solid #e6dfd5",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            gap: 12,
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <span
+              style={{
+                fontSize: "0.84rem",
+                fontWeight: 800,
+                lineHeight: 1.25,
+                color: "#141210",
+              }}
+            >
+              Resolusi Video
+            </span>
+            <span
+              style={{
+                fontSize: "0.72rem",
+                fontWeight: 600,
+                lineHeight: 1.25,
+                color: "#57524c",
+              }}
+            >
+              (240p - 2160p)
+            </span>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-end",
+              gap: 2,
+              textAlign: "right",
+            }}
+          >
+            <span
+              style={{
+                fontSize: "0.78rem",
+                fontWeight: 800,
+                lineHeight: 1.25,
+                color: "#e05543",
+              }}
+            >
+              Beban {activeResObj.ytBitrateMbps} Mbps
+            </span>
+            <span
+              style={{
+                fontSize: "0.7rem",
+                fontWeight: 600,
+                lineHeight: 1.25,
+                color: "#57524c",
+              }}
+            >
+              (Min. {activeResObj.minReqMbps} Mbps)
+            </span>
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+          {YT_RESOLUTIONS.map((r) => {
+            const isSelected = activeResId === r.id;
+            const isDisabled = phase === "running" || resRunner.running;
+            return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {/* Kartu gelap atas: TEST VIDEO */}
+      <div
+        style={{
+          background: "#161312",
+          color: "#fffaf5",
+          borderRadius: 24,
+          overflow: "hidden",
+          border: "1px solid rgba(255,250,245,0.12)",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 8,
+            padding: "14px 16px",
+            borderBottom: "1px solid rgba(255,250,245,0.12)",
+          }}
+        >
+          <div style={{ fontWeight: 800, fontSize: "0.86rem", letterSpacing: "0.06em" }}>
+            TEST VIDEO
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setPhase("idle");
+              setReport(null);
+              setResReport(null);
+              setSavedNotice(false);
+              setStageIdx(0);
+              setResRunner({ running: false, index: 0, total: 0 });
+            }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "6px 12px",
+              borderRadius: 999,
+              border: "none",
+              background: "#fffaf5",
+              color: "#161312",
+              fontSize: "0.75rem",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <RotateCcw size={13} />
+            Ulang
+          </button>
+        </div>
+
+        <div
+          style={{
+            position: "relative",
+            minHeight: 190,
+            padding: "24px 18px",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            background: "#120f0e",
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            width={480}
+            height={220}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              opacity: phase === "running" || resRunner.running ? 0.35 : 0.14,
+              pointerEvents: "none",
+            }}
+          />
+
+          <div style={{ position: "relative", zIndex: 1, maxWidth: 320 }}>
+            <div style={{ fontSize: "1.02rem", fontWeight: 800, color: "#fffaf5", marginBottom: 8 }}>
+              {phase === "running"
+                ? currentStage.label
+                : resRunner.running
+                ? `Menguji Resolusi ${activeResObj.label}...`
+                : "Siap Uji Streaming Video"}
+            </div>
+            <div style={{ fontSize: "0.78rem", lineHeight: 1.45, color: "#d6cec4" }}>
+              {phase === "running" || resRunner.running
+                ? `Target ${activeResObj.label} (${activeResObj.embedSize}) • Beban ${activeResObj.ytBitrateMbps} Mbps`
+                : "Tekan Mulai Uji Video atau pilih resolusi YouTube otomatis di panel bawah."}
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+            padding: "11px 16px",
+            background: "#1b1716",
+            borderTop: "1px solid rgba(255,250,245,0.08)",
+            fontSize: "0.76rem",
+            color: "#ece5dc",
+          }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <Wifi size={14} style={{ color: "#ff6b57" }} />
+            {phase === "running"
+              ? currentStage.status
+              : resRunner.running
+              ? `Uji ${activeResObj.label} sedang berjalan`
+              : "Menunggu mulai uji video"}
+          </span>
+          <span style={{ fontWeight: 700, color: "#fffaf5" }}>{progressPct}%</span>
+        </div>
+      </div>
+
+      {/* Kartu putih bawah: Kontrol & Resolusi */}
       <div
         className="ir-card"
         style={{
