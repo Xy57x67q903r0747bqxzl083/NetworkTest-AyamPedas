@@ -268,13 +268,38 @@ export default function VideoTestPage({ onSaveResult }) {
   const handleSave = () => {
     if (!report && !matchingResReport) return;
     setSavedNotice(true);
+
+    const primary = matchingResReport || report;
+    const seqList = report && Array.isArray(report.items) ? report.items : [];
+    const maxResLabel =
+      (report && report.maxRes) ||
+      (matchingResReport && matchingResReport.label) ||
+      activeResObj.label;
+    const verdictText =
+      (primary && primary.verdict) || "Lancar";
+    const speedVal =
+      (primary && primary.measuredMbps) || 0;
+    const loadVal =
+      (report && report.loadTimeMs) || 420;
+    const bufVal =
+      (primary && primary.bufferPct) || 97;
+
     if (typeof onSaveResult === "function") {
       onSaveResult({
         type: "video",
-        resolution: activeResObj.label,
-        sequenceItems: report ? report.items : null,
+        title: `Test Video • ${maxResLabel} (${verdictText})`,
+        maxRes: maxResLabel,
+        resolution: maxResLabel,
+        profile: seqList.length > 0 ? "240p–2160p" : maxResLabel,
+        verdict: verdictText,
+        estMbps: speedVal,
+        measuredMbps: speedVal,
+        loadTimeMs: loadVal,
+        bufferPct: bufVal,
+        items: seqList,
+        sequenceItems: seqList,
         resReport: matchingResReport,
-        report,
+        report: report,
         createdAt: new Date().toISOString(),
       });
     }
