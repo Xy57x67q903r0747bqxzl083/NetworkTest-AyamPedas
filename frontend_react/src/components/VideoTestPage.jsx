@@ -537,9 +537,33 @@ export default function VideoTestPage({ onSaveResult }) {
                   type="button"
                   disabled={phase === "running" || resRunner.running}
                   onClick={() => setActiveResId(r.id)}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 3,
+                    padding: "10px 8px",
+                    borderRadius: 12,
+                    border: isSelected ? "1.5px solid #ff6b57" : "1px solid #e6dfd5",
+                    backgroundColor: isSelected ? "#fff5f3" : "#ffffff",
+                    color: isSelected ? "#ff6b57" : "#1f1d1b",
+                    cursor: phase === "running" || resRunner.running ? "not-allowed" : "pointer",
+                    opacity: phase === "running" || resRunner.running ? 0.6 : 1,
+                    transition: "all 0.15s ease",
+                  }}
                 >
-                  <strong style={{ fontSize: "0.8rem" }}>{r.label}</strong>
-                  <span style={{ fontSize: "0.66rem", color: "#635d56" }}>
+                  <strong style={{ fontSize: "0.82rem", fontWeight: 800, lineHeight: 1.2 }}>
+                    {r.label}
+                  </strong>
+                  <span
+                    style={{
+                      fontSize: "0.68rem",
+                      fontWeight: 600,
+                      lineHeight: 1.2,
+                      color: isSelected ? "#e05543" : "#5c564f",
+                    }}
+                  >
                     ≥ {r.minReqMbps} Mbps
                   </span>
                 </button>
