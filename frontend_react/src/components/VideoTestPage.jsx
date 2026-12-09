@@ -367,101 +367,288 @@ export default function VideoTestPage({ onSaveResult }) {
               const isSelected = activeResId === r.id;
               const isDisabled = phase === "running" || resRunner.running;
               return (
-                <button
-                  key={r.id}
-                  type="button"
-                  disabled={isDisabled}
-                  onClick={() => setActiveResId(r.id)}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 3,
-                    padding: "10px 8px",
-                    borderRadius: 12,
-                    border: isSelected ? "1.5px solid #ff6b57" : "1px solid #dfd7cc",
-                    background: isSelected ? "#fff4f2" : "#ffffff",
-                    color: isSelected ? "#ff6b57" : "#1f1d1b",
-                    cursor: isDisabled ? "not-allowed" : "pointer",
-                    opacity: isDisabled ? 0.6 : 1,
-                    transition: "all 0.15s ease",
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: "0.82rem",
-                      fontWeight: 800,
-                      lineHeight: 1.2,
-                      color: isSelected ? "#ff6b57" : "#1f1d1b",
-                    }}
-                  >
-                    {r.label}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: "0.68rem",
-                      fontWeight: 700,
-                      lineHeight: 1.2,
-                      color: isSelected ? "#e05543" : "#57524c",
-                    }}
-                  >
-                    ≥ {r.minReqMbps} Mbps
-                  </span>
-                </button>
-              );
-            })}
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {/* Kartu atas: TEST VIDEO */}
+      <div
+        style={{
+          background: "#161312",
+          color: "#fffaf5",
+          borderRadius: 24,
+          overflow: "hidden",
+          border: "1px solid rgba(255,250,245,0.12)",
+          padding: "14px 16px",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 8,
+            paddingBottom: 10,
+            marginBottom: 12,
+            borderBottom: "1px solid rgba(255,250,245,0.12)",
+          }}
+        >
+          <div style={{ fontWeight: 800, fontSize: "0.86rem", letterSpacing: "0.06em" }}>
+            TEST VIDEO
+          </div>
+          <span style={{ fontSize: "0.72rem", color: "#d6cec4", fontWeight: 600 }}>
+            {activeResObj.label} • {progressPct}%
+          </span>
+        </div>
+
+        <div
+          style={{
+            position: "relative",
+            width: "100%",
+            height: 170,
+            borderRadius: 16,
+            overflow: "hidden",
+            background: "#0e0c0b",
+            border: "1px solid rgba(255,250,245,0.08)",
+          }}
+        >
+          <canvas
+            ref={canvasRef}
+            width={480}
+            height={220}
+            style={{ width: "100%", height: "100%", display: "block" }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "flex-end",
+              padding: 12,
+              background: "linear-gradient(180deg, rgba(14,12,11,0.08) 0%, rgba(14,12,11,0.82) 100%)",
+              pointerEvents: "none",
+            }}
+          >
+            <div style={{ fontSize: "0.8rem", fontWeight: 800, color: "#fffaf5" }}>
+              {currentStage.label}
+            </div>
+            <div style={{ fontSize: "0.7rem", color: "#ded6cc", marginTop: 2 }}>
+              Target: {activeResObj.label} ({activeResObj.embedSize}) • Beban {activeResObj.ytBitrateMbps} Mbps
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Kartu bawah: Kontrol & Resolusi */}
+      <div
+        className="ir-card"
+        style={{
+          padding: 16,
+          background: "#fffaf5",
+          color: "#141210",
+          borderRadius: 24,
+          border: "1px solid #e6dfd5",
+        }}
+      >
+        <button
+          type="button"
+          className="ir-primary-btn"
+          style={{ width: "100%", justifyContent: "center", padding: "12px 16px", marginBottom: 10 }}
+          onClick={startMainVideoTest}
+          disabled={phase === "running" || resRunner.running}
+        >
+          <Play size={16} />
+          {phase === "running" ? "Sedang Menguji Video..." : "Mulai Uji Video"}
+        </button>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
+          <button
+            type="button"
+            className="ir-pill-btn"
+            style={{ justifyContent: "center", padding: "10px" }}
+            onClick={() => runYouTubeResolutionAuto(activeResId)}
+            disabled={phase === "running" || resRunner.running}
+          >
+            <Film size={14} />
+            {resRunner.running ? `Uji ${activeResObj.label}...` : "Test Resolusi Video"}
+          </button>
+
+          <button
+            type="button"
+            className="ir-pill-btn"
+            style={{ justifyContent: "center", padding: "10px" }}
+            onClick={handleSave}
+            disabled={!report && !resReport}
+          >
+            <BookmarkPlus size={14} />
+            {savedNotice ? "Tersimpan" : "Simpan Hasil Test"}
+          </button>
+        </div>
+
+        <div
+          style={{
+            marginTop: 4,
+            marginBottom: 12,
+            paddingBottom: 10,
+            borderBottom: "1px solid #e6dfd5",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            gap: 12,
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <span
+              style={{
+                fontSize: "0.84rem",
+                fontWeight: 800,
+                lineHeight: 1.25,
+                color: "#141210",
+              }}
+            >
+              Resolusi Video
+            </span>
+            <span
+              style={{
+                fontSize: "0.72rem",
+                fontWeight: 600,
+                lineHeight: 1.25,
+                color: "#57524c",
+              }}
+            >
+              (240p - 2160p)
+            </span>
           </div>
 
-          {resReport && (
-            <div
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-end",
+              gap: 2,
+              textAlign: "right",
+            }}
+          >
+            <span
               style={{
-                marginTop: 14,
-                paddingTop: 12,
-                borderTop: "1px solid #ece5dc",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "flex-start",
-                gap: 10,
-                fontSize: "0.76rem",
+                fontSize: "0.78rem",
+                fontWeight: 800,
+                lineHeight: 1.25,
+                color: "#e05543",
               }}
             >
-              <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                <strong style={{ color: "#1f1d1b" }}>
-                  YouTube {resReport.label} ({resReport.size}) • {resReport.verdict}
-                </strong>
-                <span style={{ color: "#57524c", fontSize: "0.7rem" }}>
-                  Bitrate YT: {resReport.ytBitrateMbps} Mbps • Syarat: ≥ {resReport.minReqMbps} Mbps • Speed: {resReport.measuredMbps} Mbps • Buffer: {resReport.bufferPct}%
-                </span>
-              </div>
-              <span style={{ color: "#8a8278", fontSize: "0.7rem", whiteSpace: "nowrap" }}>
-                {resReport.checkedAt}
-              </span>
-            </div>
-          )}
-
-          {report && (
-            <div
+              Beban {activeResObj.ytBitrateMbps} Mbps
+            </span>
+            <span
               style={{
-                marginTop: 12,
-                paddingTop: 12,
-                borderTop: "1px solid #ece5dc",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 10,
-                fontSize: "0.76rem",
+                fontSize: "0.7rem",
+                fontWeight: 600,
+                lineHeight: 1.25,
+                color: "#57524c",
               }}
             >
-              <span style={{ color: "#1f1d1b", fontWeight: 700 }}>
-                Hasil Uji: Maks {report.maxRes} ({report.verdict})
-              </span>
-              <span style={{ color: "#635d56" }}>
-                Load {report.loadTimeMs}ms • Buffer {report.bufferPct}%
-              </span>
-            </div>
-          )}
+              (Min. {activeResObj.minReqMbps} Mbps)
+            </span>
+          </div>
         </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
+          {YT_RESOLUTIONS.map((r) => {
+            const isSelected = activeResId === r.id;
+            const isDisabled = phase === "running" || resRunner.running;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                disabled={isDisabled}
+                onClick={() => setActiveResId(r.id)}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 3,
+                  padding: "10px 8px",
+                  borderRadius: 12,
+                  border: isSelected ? "1.5px solid #ff6b57" : "1px solid #dfd7cc",
+                  background: isSelected ? "#fff4f2" : "#ffffff",
+                  color: isSelected ? "#ff6b57" : "#141210",
+                  cursor: isDisabled ? "not-allowed" : "pointer",
+                  opacity: isDisabled ? 0.6 : 1,
+                  transition: "all 0.15s ease",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "0.82rem",
+                    fontWeight: 800,
+                    lineHeight: 1.2,
+                    color: isSelected ? "#ff6b57" : "#141210",
+                  }}
+                >
+                  {r.label}
+                </span>
+                <span
+                  style={{
+                    fontSize: "0.68rem",
+                    fontWeight: 700,
+                    lineHeight: 1.2,
+                    color: isSelected ? "#e05543" : "#57524c",
+                  }}
+                >
+                  ≥ {r.minReqMbps} Mbps
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {resReport && (
+          <div
+            style={{
+              marginTop: 14,
+              paddingTop: 12,
+              borderTop: "1px solid #ece5dc",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+              gap: 10,
+              fontSize: "0.76rem",
+            }}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+              <strong style={{ color: "#141210" }}>
+                YouTube {resReport.label} ({resReport.size}) • {resReport.verdict}
+              </strong>
+              <span style={{ color: "#57524c", fontSize: "0.7rem" }}>
+                Bitrate YT: {resReport.ytBitrateMbps} Mbps • Syarat: ≥ {resReport.minReqMbps} Mbps • Speed: {resReport.measuredMbps} Mbps • Buffer: {resReport.bufferPct}%
+              </span>
+            </div>
+            <span style={{ color: "#8a8278", fontSize: "0.7rem", whiteSpace: "nowrap" }}>
+              {resReport.checkedAt}
+            </span>
+          </div>
+        )}
+
+        {report && (
+          <div
+            style={{
+              marginTop: 12,
+              paddingTop: 12,
+              borderTop: "1px solid #ece5dc",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+              fontSize: "0.76rem",
+            }}
+          >
+            <span style={{ color: "#141210", fontWeight: 700 }}>
+              Hasil Uji: Maks {report.maxRes} ({report.verdict})
+            </span>
+            <span style={{ color: "#57524c" }}>
+              Load {report.loadTimeMs}ms • Buffer {report.bufferPct}%
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );
