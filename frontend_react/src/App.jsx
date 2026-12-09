@@ -532,39 +532,13 @@ export default function App() {
 
       {view === "video" && <VideoTestPage onSaveResult={handleSaveVideoResult} />}
 
-      {view === "monitor" && <MonitorPaketView onSaveResult={handleSaveMonitorResult} />}
-
-      {view !== "home" && view !== "video" && view !== "monitor" && (
+      {view === "monitor" && (
         <MonitorPaketSlotPas onSaveResult={handleSaveMonitorSlotPas} onSaveHistory={handleSaveMonitorSlotPas} />
       )}
+      {view === "history" && (
+        <HistoryPanel />
+      )}
 
-      <nav className="ir-dock-nav" aria-label="Navigasi">
-        <button type="button" className={`ir-dock-item ${view === "home" ? "active" : ""}`} onClick={() => selectTab("home")} title="Kecepatan">
-          <Gauge size={20} />
-        </button>
-        <button type="button" className={`ir-dock-item ${view === "video" ? "active" : ""}`} onClick={() => selectTab("video")} title="Test Video">
-          <Video size={20} />
-        </button>
-        <button type="button" className="ir-dock-item ir-dock-center" onClick={() => setMenuOpen(true)} title="Menu Cepat">
-          <LayoutGrid size={20} />
-        </button>
-        <button type="button" className={`ir-dock-item ${view === "monitor" ? "active" : ""}`} onClick={() => selectTab("monitor")} title="Monitor Paket">
-          <Activity size={20} />
-        </button>
-        <button type="button" className={`ir-dock-item ${view === "history" ? "active" : ""}`} onClick={() => selectTab("history")} title="History">
-          <History size={20} />
-        </button>
-      </nav>
-
-      <PacketLogModal
-        open={pktModalOpen}
-        onClose={() => setPktModalOpen(false)}
-        logs={pktLogs}
-        onClear={() => {
-          setPktLogs([]);
-          setPktStats({ total: 0, ok: 0, loss: 0 });
-        }}
-      />
       <QuickMenuModal
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
