@@ -1,7 +1,52 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { checkLatency } from "../services/latencyService";
 
 export const SPEEDTEST_SERVER_NODES = [
+  {
+    id: "ir-byl",
+    sponsor: "Internet Rakyat • Node Boyolali",
+    city: "Boyolali",
+    distanceKm: 2,
+    pingUrl: "https://1.1.1.1/cdn-cgi/trace",
+    downUrl: "https://speed.cloudflare.com/__down",
+    upUrl: "https://speed.cloudflare.com/__up",
+  },
+  {
+    id: "ir-slo",
+    sponsor: "Internet Rakyat • Node Surakarta",
+    city: "Surakarta",
+    distanceKm: 18,
+    pingUrl: "https://connectivitycheck.gstatic.com/generate_204",
+    downUrl: "https://speed.cloudflare.com/__down",
+    upUrl: "https://speed.cloudflare.com/__up",
+  },
+  {
+    id: "ir-solo",
+    sponsor: "Internet Rakyat • Node Solo Raya",
+    city: "Solo",
+    distanceKm: 20,
+    pingUrl: "https://1.1.1.1/cdn-cgi/trace",
+    downUrl: "https://speed.cloudflare.com/__down",
+    upUrl: "https://speed.cloudflare.com/__up",
+  },
+  {
+    id: "ir-smg",
+    sponsor: "Internet Rakyat • Node Semarang",
+    city: "Semarang",
+    distanceKm: 75,
+    pingUrl: "https://connectivitycheck.gstatic.com/generate_204",
+    downUrl: "https://speed.cloudflare.com/__down",
+    upUrl: "https://speed.cloudflare.com/__up",
+  },
+  {
+    id: "ir-sby",
+    sponsor: "Internet Rakyat • Node Surabaya",
+    city: "Surabaya",
+    distanceKm: 215,
+    pingUrl: "https://1.1.1.1/cdn-cgi/trace",
+    downUrl: "https://speed.cloudflare.com/__down",
+    upUrl: "https://speed.cloudflare.com/__up",
+  },
   {
     id: "xl-smg",
     sponsor: "PT XLSMART Telecom Sejahtera",
@@ -12,55 +57,10 @@ export const SPEEDTEST_SERVER_NODES = [
     upUrl: "https://speed.cloudflare.com/__up",
   },
   {
-    id: "xl-sby",
-    sponsor: "PT XLSMART Telecom Sejahtera",
-    city: "Surabaya",
-    distanceKm: 216,
-    pingUrl: "https://1.1.1.1/cdn-cgi/trace",
-    downUrl: "https://speed.cloudflare.com/__down",
-    upUrl: "https://speed.cloudflare.com/__up",
-  },
-  {
     id: "isat-slo",
     sponsor: "PT. Indosat Tbk",
     city: "Surakarta",
-    distanceKm: 4,
-    pingUrl: "https://connectivitycheck.gstatic.com/generate_204",
-    downUrl: "https://speed.cloudflare.com/__down",
-    upUrl: "https://speed.cloudflare.com/__up",
-  },
-  {
-    id: "atharva-slo",
-    sponsor: "Atharva",
-    city: "Surakarta",
-    distanceKm: 5,
-    pingUrl: "https://1.1.1.1/cdn-cgi/trace",
-    downUrl: "https://speed.cloudflare.com/__down",
-    upUrl: "https://speed.cloudflare.com/__up",
-  },
-  {
-    id: "wortel-slo",
-    sponsor: "Wortel",
-    city: "Surakarta",
-    distanceKm: 5,
-    pingUrl: "https://connectivitycheck.gstatic.com/generate_204",
-    downUrl: "https://speed.cloudflare.com/__down",
-    upUrl: "https://speed.cloudflare.com/__up",
-  },
-  {
-    id: "citranet-slo",
-    sponsor: "CitraNet",
-    city: "Surakarta",
-    distanceKm: 5,
-    pingUrl: "https://1.1.1.1/cdn-cgi/trace",
-    downUrl: "https://speed.cloudflare.com/__down",
-    upUrl: "https://speed.cloudflare.com/__up",
-  },
-  {
-    id: "gmedia-slo",
-    sponsor: "GMEDIA",
-    city: "Surakarta",
-    distanceKm: 5,
+    distanceKm: 18,
     pingUrl: "https://connectivitycheck.gstatic.com/generate_204",
     downUrl: "https://speed.cloudflare.com/__down",
     upUrl: "https://speed.cloudflare.com/__up",
@@ -69,57 +69,25 @@ export const SPEEDTEST_SERVER_NODES = [
     id: "tsel-slo",
     sponsor: "Telkomsel",
     city: "Surakarta",
-    distanceKm: 5,
+    distanceKm: 18,
     pingUrl: "https://1.1.1.1/cdn-cgi/trace",
-    downUrl: "https://speed.cloudflare.com/__down",
-    upUrl: "https://speed.cloudflare.com/__up",
-  },
-  {
-    id: "sukma-slo",
-    sponsor: "PT Sukma Sejati Media",
-    city: "Surakarta",
-    distanceKm: 5,
-    pingUrl: "https://connectivitycheck.gstatic.com/generate_204",
-    downUrl: "https://speed.cloudflare.com/__down",
-    upUrl: "https://speed.cloudflare.com/__up",
-  },
-  {
-    id: "telkom-slo",
-    sponsor: "PT. Telekomunikasi Indonesia",
-    city: "Surakarta",
-    distanceKm: 5,
-    pingUrl: "https://1.1.1.1/cdn-cgi/trace",
-    downUrl: "https://speed.cloudflare.com/__down",
-    upUrl: "https://speed.cloudflare.com/__up",
-  },
-  {
-    id: "jla-slo",
-    sponsor: "PT JARINGAN LINTAS ARTHA",
-    city: "Surakarta",
-    distanceKm: 5,
-    pingUrl: "https://connectivitycheck.gstatic.com/generate_204",
-    downUrl: "https://speed.cloudflare.com/__down",
-    upUrl: "https://speed.cloudflare.com/__up",
-  },
-  {
-    id: "kitanet-solo",
-    sponsor: "KitaNet",
-    city: "Solo",
-    distanceKm: 6,
-    pingUrl: "https://1.1.1.1/cdn-cgi/trace",
-    downUrl: "https://speed.cloudflare.com/__down",
-    upUrl: "https://speed.cloudflare.com/__up",
-  },
-  {
-    id: "mamura-id",
-    sponsor: "Mamura",
-    city: "Indonesia",
-    distanceKm: 12,
-    pingUrl: "https://connectivitycheck.gstatic.com/generate_204",
     downUrl: "https://speed.cloudflare.com/__down",
     upUrl: "https://speed.cloudflare.com/__up",
   },
 ];
+
+function readBrowserNetworkApi() {
+  if (typeof navigator === "undefined") return null;
+  const conn =
+    navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  if (!conn) return null;
+  return {
+    effectiveType: conn.effectiveType || "unknown",
+    downlink: typeof conn.downlink === "number" ? conn.downlink : null,
+    rtt: typeof conn.rtt === "number" ? conn.rtt : null,
+    saveData: Boolean(conn.saveData),
+  };
+}
 
 export default function ServerPickerModal({
   open,
@@ -130,6 +98,20 @@ export default function ServerPickerModal({
   const [query, setQuery] = useState("");
   const [pingMap, setPingMap] = useState({});
   const [autoPicking, setAutoPicking] = useState(false);
+  const [netApi, setNetApi] = useState(() => readBrowserNetworkApi());
+
+  useEffect(() => {
+    if (!open) return undefined;
+    setNetApi(readBrowserNetworkApi());
+    const conn =
+      typeof navigator !== "undefined"
+        ? navigator.connection || navigator.mozConnection || navigator.webkitConnection
+        : null;
+    if (!conn || typeof conn.addEventListener !== "function") return undefined;
+    const onChange = () => setNetApi(readBrowserNetworkApi());
+    conn.addEventListener("change", onChange);
+    return () => conn.removeEventListener("change", onChange);
+  }, [open]);
 
   const filteredServers = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -190,10 +172,30 @@ export default function ServerPickerModal({
           </button>
         </div>
 
+        {netApi && (
+          <div
+            style={{
+              marginTop: 8,
+              padding: "8px 12px",
+              borderRadius: 12,
+              backgroundColor: "#fcfaf7",
+              border: "1px solid #e6dfd5",
+              fontSize: "0.78rem",
+              color: "#3a3632",
+            }}
+          >
+            <strong>Browser Network API:</strong>{" "}
+            {netApi.effectiveType.toUpperCase()}
+            {netApi.downlink !== null ? ` • ~${netApi.downlink} Mbps` : ""}
+            {netApi.rtt !== null ? ` • RTT ${netApi.rtt} ms` : ""}
+            {netApi.saveData ? " • Data Saver ON" : ""}
+          </div>
+        )}
+
         <input
           className="nt-input-light"
           style={{ marginTop: 10 }}
-          placeholder="Cari provider atau kota (misal: XL, Indosat, Surakarta)..."
+          placeholder="Cari Internet Rakyat, kota, atau provider..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />

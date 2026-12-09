@@ -130,8 +130,8 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [serverModalOpen, setServerModalOpen] = useState(false);
 
-  const [selectedServer, setSelectedServer] = useState(SPEEDTEST_SERVER_NODES[2]);
-  const [networkTag, setNetworkTag] = useState("WiFi / FWA");
+  const [selectedServer, setSelectedServer] = useState(SPEEDTEST_SERVER_NODES[0]);
+  const [networkTag, setNetworkTag] = useState("Internet Rakyat");
   const [customDownUrl, setCustomDownUrl] = useState("");
   const [streamCount, setStreamCount] = useState(2);
 
@@ -430,6 +430,7 @@ export default function App() {
                   onChange={(e) => setNetworkTag(e.target.value)}
                   disabled={running}
                 >
+                  <option value="Internet Rakyat">Internet Rakyat</option>
                   <option value="WiFi / FWA">WiFi / FWA</option>
                   <option value="XL Satu">XL Satu</option>
                   <option value="Seluler 4G/5G">Seluler 4G/5G</option>
