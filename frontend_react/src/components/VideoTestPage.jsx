@@ -120,131 +120,6 @@ export default function VideoTestPage({ onSaveResult }) {
       setResRunner({ running: false, index: 0, total: 0 });
     }, 700);
   };
-cd ~/NetworkTest-AyamPedas/frontend_react/src/components
-
-cat << 'EOF' > VideoTestPage.jsx
-import React, { useEffect, useRef, useState } from "react";
-import { Play, Film, BookmarkPlus, RotateCcw, Wifi } from "lucide-react";
-
-const YT_RESOLUTIONS = [
-  { id: "240p", label: "240p", embedSize: "426×240", size: "1.2 MB", ytBitrateMbps: 0.4, minReqMbps: 0.5 },
-  { id: "360p", label: "360p", embedSize: "640×360", size: "2.4 MB", ytBitrateMbps: 0.8, minReqMbps: 1 },
-  { id: "480p", label: "480p", embedSize: "854×480", size: "4.5 MB", ytBitrateMbps: 1.8, minReqMbps: 2.5 },
-  { id: "720p", label: "720p", embedSize: "1280×720", size: "9.5 MB", ytBitrateMbps: 3.8, minReqMbps: 5 },
-  { id: "1080p", label: "1080p", embedSize: "1920×1080", size: "18.0 MB", ytBitrateMbps: 6.5, minReqMbps: 8 },
-  { id: "2160p", label: "2160p", embedSize: "3840×2160", size: "45.0 MB", ytBitrateMbps: 20.0, minReqMbps: 25 },
-];
-
-const STAGES = [
-  { label: "Inisialisasi Player & CDN", status: "Menghubungkan ke server video...", pct: 20 },
-  { label: "Uji Buffer Awal (240p–720p)", status: "Mengukur kecepatan isi buffer...", pct: 55 },
-  { label: "Uji Resolusi Tinggi (1080p–4K)", status: "Mengecek kestabilan bitrate streaming...", pct: 85 },
-  { label: "Selesai Uji Streaming", status: "Analisis kualitas video rampung", pct: 100 },
-];
-
-export default function VideoTestPage({ onSaveResult }) {
-  const canvasRef = useRef(null);
-  const [phase, setPhase] = useState("idle");
-  const [stageIdx, setStageIdx] = useState(0);
-  const [activeResId, setActiveResId] = useState("1080p");
-  const [resRunner, setResRunner] = useState({ running: false, index: 0, total: 0 });
-  const [report, setReport] = useState(null);
-  const [resReport, setResReport] = useState(null);
-  const [savedNotice, setSavedNotice] = useState(false);
-
-  const activeResObj = YT_RESOLUTIONS.find((r) => r.id === activeResId) || YT_RESOLUTIONS[4];
-  const currentStage = STAGES[stageIdx] || STAGES[0];
-
-  const progressPct =
-    phase === "done" || resReport
-      ? 100
-      : phase === "running"
-      ? currentStage.pct
-      : resRunner.running
-      ? 65
-      : 0;
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    let animId;
-    let t = 0;
-
-    const draw = () => {
-      t += 0.04;
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-
-      ctx.strokeStyle = "rgba(255, 107, 87, 0.25)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (let x = 0; x <= w; x += 12) {
-        const y = h / 2 + Math.sin(x * 0.025 + t) * 18;
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-
-      animId = requestAnimationFrame(draw);
-    };
-
-    draw();
-    return () => cancelAnimationFrame(animId);
-  }, []);
-
-  const startMainVideoTest = () => {
-    if (phase === "running" || resRunner.running) return;
-    setSavedNotice(false);
-    setPhase("running");
-    setStageIdx(0);
-
-    let step = 0;
-    const timer = setInterval(() => {
-      step += 1;
-      if (step < STAGES.length) {
-        setStageIdx(step);
-      } else {
-        clearInterval(timer);
-        setPhase("done");
-        const measuredMbps = Number((activeResObj.minReqMbps * 1.15).toFixed(1));
-        setReport({
-          maxRes: activeResObj.label,
-          verdict: measuredMbps >= activeResObj.minReqMbps ? "Lancar" : "Buffer",
-          loadTimeMs: 420,
-          bufferPct: 98,
-          measuredMbps,
-        });
-      }
-    }, 650);
-  };
-
-  const runYouTubeResolutionAuto = (resId) => {
-    if (phase === "running" || resRunner.running) return;
-    const target = YT_RESOLUTIONS.find((r) => r.id === resId) || activeResObj;
-    setSavedNotice(false);
-    setResRunner({ running: true, index: 1, total: 1 });
-
-    setTimeout(() => {
-      const measuredMbps = Number((target.minReqMbps * 1.1).toFixed(1));
-      const now = new Date();
-      const checkedAt = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      setResReport({
-        label: target.label,
-        size: target.size,
-        verdict: measuredMbps >= target.minReqMbps ? "Stabil" : "Perlu Buffer",
-        ytBitrateMbps: target.ytBitrateMbps,
-        minReqMbps: target.minReqMbps,
-        measuredMbps,
-        bufferPct: 97,
-        checkedAt,
-      });
-      setResRunner({ running: false, index: 0, total: 0 });
-    }, 700);
-  };
 
   const handleSave = () => {
     if (!report && !resReport) return;
@@ -261,7 +136,6 @@ export default function VideoTestPage({ onSaveResult }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      {/* Kartu gelap atas: TEST VIDEO */}
       <div
         style={{
           background: "#161312",
@@ -382,7 +256,6 @@ export default function VideoTestPage({ onSaveResult }) {
         </div>
       </div>
 
-      {/* Kartu putih bawah: Kontrol & Resolusi */}
       <div
         className="ir-card"
         style={{
