@@ -24,13 +24,12 @@ import QuickMenuModal from "./components/QuickMenuModal";
 import PacketLogModal from "./components/PacketLogModal";
 import HistoryPanel from "./components/HistoryPanel";
 import VideoTestPage from "./components/VideoTestPage";
-import MonitorPaketView from "./components/MonitorPaketView";
 import {
   measurePingJitterLive,
   streamDownloadRealtime,
   runUploadRealtime,
 } from "./services/realtimeSpeedService";
-import MonitorPaketMandiri from "./components/MonitorPaketMandiri";
+import MonitorPaketBersihTotal from "./components/MonitorPaketBersihTotal";
 
 function getNowStamp() {
   const now = new Date();
@@ -514,7 +513,7 @@ export default function App() {
       {view === "monitor" && <MonitorPaketView onSaveResult={handleSaveMonitorResult} />}
 
       {view !== "home" && view !== "video" && view !== "monitor" && (
-        <MonitorPaketMandiri />
+        <MonitorPaketBersihTotal />
       )}
 
       <nav className="ir-dock-nav" aria-label="Navigasi">
