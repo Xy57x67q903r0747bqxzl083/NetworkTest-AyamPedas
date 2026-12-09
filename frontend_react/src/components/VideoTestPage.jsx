@@ -21,6 +21,7 @@ export default function VideoTestPage({ onSaveResult }) {
   const canvasRef = useRef(null);
   const timerRef = useRef(null);
   const timeoutRef = useRef(null);
+  const activeResRef = useRef("1080p");
 
   const [phase, setPhase] = useState("idle");
   const [stageIdx, setStageIdx] = useState(0);
@@ -31,6 +32,10 @@ export default function VideoTestPage({ onSaveResult }) {
   const [lastMode, setLastMode] = useState(null);
   const [savedNotice, setSavedNotice] = useState(false);
 
+  useEffect(() => {
+    activeResRef.current = activeResId;
+  }, [activeResId]);
+
   const isRunning = phase === "running" || resRunner.running;
   const activeResObj = YT_RESOLUTIONS.find((r) => r.id === activeResId) || YT_RESOLUTIONS[4];
   const currentStage = STAGES[stageIdx] || STAGES[0];
@@ -38,43 +43,19 @@ export default function VideoTestPage({ onSaveResult }) {
   const matchingResReport = resReport && resReport.id === activeResId ? resReport : null;
   const matchingReport = report && report.id === activeResId ? report : null;
 
-  const summaryResLabel =
-    lastMode === "resolution" && matchingResReport
-      ? matchingResReport.label
-      : matchingReport
-      ? matchingReport.maxRes
-      : matchingResReport
-      ? matchingResReport.label
-      : null;
+  const activeSummary =
+    lastMode === "resolution"
+      ? matchingResReport || matchingReport
+      : matchingReport || matchingResReport;
 
-  const summaryVerdict =
-    lastMode === "resolution" && matchingResReport
-      ? matchingResReport.verdict
-      : matchingReport
-      ? matchingReport.verdict
-      : matchingResReport
-      ? matchingResReport.verdict
-      : null;
+  const summaryResLabel = activeSummary
+    ? activeSummary.label || activeSummary.maxRes
+    : null;
+  const summaryVerdict = activeSummary ? activeSummary.verdict : null;
+  const summaryMbps = activeSummary ? activeSummary.measuredMbps : null;
+  const summaryBuffer = activeSummary ? activeSummary.bufferPct : null;
 
-  const summaryMbps =
-    lastMode === "resolution" && matchingResReport
-      ? matchingResReport.measuredMbps
-      : matchingReport
-      ? matchingReport.measuredMbps
-      : matchingResReport
-      ? matchingResReport.measuredMbps
-      : null;
-
-  const summaryBuffer =
-    lastMode === "resolution" && matchingResReport
-      ? matchingResReport.bufferPct
-      : matchingReport
-      ? matchingReport.bufferPct
-      : matchingResReport
-      ? matchingResReport.bufferPct
-      : null;
-
-  const hasSummary = Boolean(summaryResLabel);
+  const hasSummary = Boolean(activeSummary);
 
   const progressPct = isRunning
     ? phase === "running"
@@ -84,11 +65,19 @@ export default function VideoTestPage({ onSaveResult }) {
     ? 100
     : 0;
 
+  const clearTimers = () => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+  };
+
   useEffect(() => {
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
+    return () => clearTimers();
   }, []);
 
   useEffect(() => {
@@ -157,14 +146,14 @@ export default function VideoTestPage({ onSaveResult }) {
 
   const handleSelectResolution = (resId) => {
     if (isRunning) return;
+    activeResRef.current = resId;
     setActiveResId(resId);
     setSavedNotice(false);
     setPhase("idle");
   };
 
   const handleReset = () => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    clearTimers();
     setPhase("idle");
     setReport(null);
     setResReport(null);
@@ -176,10 +165,16 @@ export default function VideoTestPage({ onSaveResult }) {
 
   const startMainVideoTest = () => {
     if (isRunning) return;
-    if (timerRef.current) clearInterval(timerRef.current);
-    const target = activeResObj;
+    clearTimers();
+
+    const chosenId = activeResRef.current || activeResId;
+    const target = YT_RESOLUTIONS.find((r) => r.id === chosenId) || activeResObj;
+
+    setActiveResId(target.id);
     setSavedNotice(false);
     setResReport(null);
+    setReport(null);
+    setLastMode(null);
     setPhase("running");
     setStageIdx(0);
 
@@ -189,53 +184,69 @@ export default function VideoTestPage({ onSaveResult }) {
       if (step < STAGES.length) {
         setStageIdx(step);
       } else {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-        setPhase("done");
-        const measuredMbps = Number((target.minReqMbps * 1.15).toFixed(1));
+        clearTimers();
+        const finalId = activeResRef.current || target.id;
+        const finalTarget = YT_RESOLUTIONS.find((r) => r.id === finalId) || target;
+        const measuredMbps = Number((finalTarget.minReqMbps * 1.15).toFixed(1));
         const now = new Date();
         const checkedAt = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+        setActiveResId(finalTarget.id);
         setLastMode("main");
         setReport({
-          id: target.id,
-          maxRes: target.label,
-          verdict: measuredMbps >= target.minReqMbps ? "Lancar" : "Buffer",
+          id: finalTarget.id,
+          label: finalTarget.label,
+          maxRes: finalTarget.label,
+          verdict: measuredMbps >= finalTarget.minReqMbps ? "Lancar" : "Buffer",
           loadTimeMs: 420,
           bufferPct: 98,
           measuredMbps,
           checkedAt,
         });
+        setPhase("done");
       }
-    }, 650);
+    }, 600);
   };
 
   const runYouTubeResolutionAuto = (resId) => {
     if (isRunning) return;
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    const target = YT_RESOLUTIONS.find((r) => r.id === resId) || activeResObj;
+    clearTimers();
+
+    const chosenId = resId || activeResRef.current || activeResId;
+    const target = YT_RESOLUTIONS.find((r) => r.id === chosenId) || activeResObj;
+
+    activeResRef.current = target.id;
     setActiveResId(target.id);
     setSavedNotice(false);
     setReport(null);
+    setResReport(null);
+    setLastMode(null);
+    setPhase("idle");
     setResRunner({ running: true, index: 1, total: 1 });
 
     timeoutRef.current = setTimeout(() => {
-      const measuredMbps = Number((target.minReqMbps * 1.1).toFixed(1));
+      timeoutRef.current = null;
+      const finalId = activeResRef.current || target.id;
+      const finalTarget = YT_RESOLUTIONS.find((r) => r.id === finalId) || target;
+      const measuredMbps = Number((finalTarget.minReqMbps * 1.1).toFixed(1));
       const now = new Date();
       const checkedAt = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+      setActiveResId(finalTarget.id);
       setLastMode("resolution");
       setResReport({
-        id: target.id,
-        label: target.label,
-        size: target.size,
-        verdict: measuredMbps >= target.minReqMbps ? "Stabil" : "Perlu Buffer",
-        ytBitrateMbps: target.ytBitrateMbps,
-        minReqMbps: target.minReqMbps,
+        id: finalTarget.id,
+        label: finalTarget.label,
+        size: finalTarget.size,
+        verdict: measuredMbps >= finalTarget.minReqMbps ? "Stabil" : "Perlu Buffer",
+        ytBitrateMbps: finalTarget.ytBitrateMbps,
+        minReqMbps: finalTarget.minReqMbps,
         measuredMbps,
         bufferPct: 97,
         checkedAt,
       });
       setResRunner({ running: false, index: 0, total: 0 });
-    }, 700);
+    }, 650);
   };
 
   const handleSave = () => {
