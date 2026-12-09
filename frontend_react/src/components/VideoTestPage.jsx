@@ -430,27 +430,34 @@ export default function VideoTestPage({ onSaveResult }) {
                 }}
               />
             </div>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "9px 14px",
-                fontSize: "0.76rem",
-              }}
-            >
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                <Wifi size={14} color="#ff6b57" />
-                {resRunner.running
-                  ? `Auto YouTube ${activeResObj.label} (${activeResObj.ytBitrateMbps} Mbps) • ${resRunner.index}/${resRunner.total}`
-                  : phase === "running"
-                  ? currentStage.label
-                  : phase === "done"
-                  ? `Selesai • Maks ${report?.maxRes || "2160p"}`
-                  : "Menunggu mulai uji video"}
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+              gap: 12,
+              paddingBottom: 10,
+              marginBottom: 12,
+              borderBottom: "1px solid #e6dfd5",
+            }}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <span style={{ fontSize: "0.8rem", fontWeight: 800, lineHeight: 1.25, color: "#1f1d1b" }}>
+                Resolusi Video
               </span>
-              <span style={{ color: "rgba(255,250,245,0.7)", fontWeight: 700 }}>{progressPct}%</span>
+              <span style={{ fontSize: "0.72rem", fontWeight: 600, lineHeight: 1.25, color: "#635d56" }}>
+                (240p - 2160p)
+              </span>
             </div>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, textAlign: "right" }}>
+              <span style={{ fontSize: "0.76rem", fontWeight: 800, lineHeight: 1.25, color: "#ff6b57" }}>
+                Beban {activeResObj.ytBitrateMbps} Mbps
+              </span>
+              <span style={{ fontSize: "0.7rem", fontWeight: 600, lineHeight: 1.25, color: "#635d56" }}>
+                (Min. {activeResObj.minReqMbps} Mbps)
+              </span>
+            </div>
+          </div>
           </div>
         </div>
       </div>
@@ -508,7 +515,6 @@ export default function VideoTestPage({ onSaveResult }) {
                   </span>
                 </button>
               );
-            })}
           </div>
         </div>
 
