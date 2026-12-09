@@ -14,7 +14,6 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
 
-  // State Speed Test & Server Profile
   const [profileId, setProfileId] = useState(SERVER_PROFILES[0].id);
   const [burstMode, setBurstMode] = useState(false);
   const [speedLoading, setSpeedLoading] = useState(false);
@@ -65,7 +64,6 @@ export default function App() {
 
   return (
     <>
-      {/* Header ringkas satu baris */}
       <header className="nt-topbar">
         <div className="nt-topbar-inner">
           <h1 className="nt-brand">NetworkTest-AyamPedas</h1>
@@ -77,123 +75,117 @@ export default function App() {
       </header>
 
       <main className="nt-container">
-        {/* Panel Speed Test dengan Server Profile & Burst Mode 10 MB */}
-        {(activeTab === "all" || activeTab === "speed") && (
-          <section className="nt-card">
-            <div className="nt-row-between">
-              <h2>Speed Test &amp; Profil Server</h2>
-              <span className="nt-badge">{burstMode ? "Burst 10 MB" : "Standar 2 MB"}</span>
-            </div>
-            <p className="nt-subtitle">Pilih edge server dan mode beban uji untuk mengukur Ping, Jitter, Download, &amp; Upload.</p>
-
-            <div className="nt-field nt-mt-12">
-              <label className="nt-subtitle" htmlFor="server-profile">Profil Server Uji</label>
-              <select
-                id="server-profile"
-                className="nt-select"
-                value={profileId}
-                onChange={(e) => setProfileId(e.target.value)}
-              >
-                {SERVER_PROFILES.map((srv) => (
-                  <option key={srv.id} value={srv.id}>
-                    {srv.name} — {srv.region}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="nt-toggle-row">
-              <div>
-                <strong>Mode Beban Besar (Burst 10 MB)</strong>
-                <div className="nt-subtitle">Uji stabilitas throughput berkelanjutan untuk FWA / Fiber.</div>
+        <div className={activeTab === "all" ? "nt-dashboard-grid" : "nt-single-col"}>
+          {(activeTab === "all" || activeTab === "speed") && (
+            <section className="nt-card">
+              <div className="nt-row-between">
+                <h2>Speed Test &amp; Profil Server</h2>
+                <span className="nt-badge">{burstMode ? "Burst 10 MB" : "Standar 2 MB"}</span>
               </div>
-              <input
-                type="checkbox"
-                checked={burstMode}
-                onChange={(e) => setBurstMode(e.target.checked)}
-                aria-label="Aktifkan Mode Burst 10 MB"
-              />
-            </div>
+              <p className="nt-subtitle">
+                Pilih edge server dan mode beban uji untuk mengukur Ping, Jitter, Download, &amp; Upload.
+              </p>
 
-            <div className="nt-btn-row">
-              <button
-                type="button"
-                className="nt-btn"
-                onClick={handleSpeedRun}
-                disabled={speedLoading}
-              >
-                {speedLoading ? speedStage || "Menguji..." : "Mulai Speed Test"}
-              </button>
-              <button
-                type="button"
-                className="nt-btn nt-btn-ghost"
-                onClick={() => runCheck(currentProfile.pingUrl, currentProfile.name)}
-                disabled={pingLoading}
-              >
-                {pingLoading ? "Ping..." : "Quick Ping"}
-              </button>
-            </div>
-
-            {latencyData && (
-              <div className="nt-result">
-                <span className="nt-subtitle">
-                  Quick Ping ({latencyData.targetLabel}):{" "}
-                  <strong>{latencyData.success ? `${latencyData.latencyMs} ms` : latencyData.error}</strong>{" "}
-                  ({latencyData.checkedAt})
-                </span>
+              <div className="nt-field nt-mt-12">
+                <label className="nt-subtitle" htmlFor="server-profile">Profil Server Uji</label>
+                <select
+                  id="server-profile"
+                  className="nt-select"
+                  value={profileId}
+                  onChange={(e) => setProfileId(e.target.value)}
+                >
+                  {SERVER_PROFILES.map((srv) => (
+                    <option key={srv.id} value={srv.id}>
+                      {srv.name} — {srv.region}
+                    </option>
+                  ))}
+                </select>
               </div>
-            )}
 
-            {speedError && (
-              <div className="nt-result">
-                <p>Error: <strong>{speedError}</strong></p>
+              <label className="nt-toggle-row">
+                <div>
+                  <strong>Mode Beban Besar (Burst 10 MB)</strong>
+                  <div className="nt-subtitle">Uji stabilitas throughput berkelanjutan untuk FWA / Fiber.</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={burstMode}
+                  onChange={(e) => setBurstMode(e.target.checked)}
+                />
+              </label>
+
+              <div className="nt-btn-row">
+                <button
+                  type="button"
+                  className="nt-btn"
+                  onClick={handleSpeedRun}
+                  disabled={speedLoading}
+                >
+                  {speedLoading ? speedStage || "Menguji..." : "Mulai Speed Test"}
+                </button>
+                <button
+                  type="button"
+                  className="nt-btn nt-btn-ghost"
+                  onClick={() => runCheck(currentProfile.pingUrl, currentProfile.name)}
+                  disabled={pingLoading}
+                >
+                  {pingLoading ? "Ping..." : "Quick Ping"}
+                </button>
               </div>
-            )}
 
-            {speedData && !speedError && (
-              <div className="nt-result nt-grid-2">
-                <div className="nt-metric-box">
-                  <span className="nt-subtitle">Download</span>
-                  <strong>{speedData.downloadMbps} Mbps</strong>
+              {latencyData && (
+                <div className="nt-result">
+                  <span className="nt-subtitle">
+                    Quick Ping ({latencyData.targetLabel}):{" "}
+                    <strong>{latencyData.success ? `${latencyData.latencyMs} ms` : latencyData.error}</strong>{" "}
+                    ({latencyData.checkedAt})
+                  </span>
                 </div>
-                <div className="nt-metric-box">
-                  <span className="nt-subtitle">Upload</span>
-                  <strong>{speedData.uploadMbps} Mbps</strong>
+              )}
+
+              {speedError && (
+                <div className="nt-result">
+                  <p>Error: <strong>{speedError}</strong></p>
                 </div>
-                <div className="nt-metric-box">
-                  <span className="nt-subtitle">Ping Rata-rata</span>
-                  <strong>{speedData.pingMs} ms</strong>
+              )}
+
+              {speedData && !speedError && (
+                <div className="nt-result nt-grid-2">
+                  <div className="nt-metric-box">
+                    <span className="nt-subtitle">Download</span>
+                    <strong>{speedData.downloadMbps} Mbps</strong>
+                  </div>
+                  <div className="nt-metric-box">
+                    <span className="nt-subtitle">Upload</span>
+                    <strong>{speedData.uploadMbps} Mbps</strong>
+                  </div>
+                  <div className="nt-metric-box">
+                    <span className="nt-subtitle">Ping Rata-rata</span>
+                    <strong>{speedData.pingMs} ms</strong>
+                  </div>
+                  <div className="nt-metric-box">
+                    <span className="nt-subtitle">Jitter</span>
+                    <strong>{speedData.jitterMs} ms</strong>
+                  </div>
                 </div>
-                <div className="nt-metric-box">
-                  <span className="nt-subtitle">Jitter</span>
-                  <strong>{speedData.jitterMs} ms</strong>
-                </div>
-              </div>
-            )}
-          </section>
-        )}
+              )}
+            </section>
+          )}
 
-        {/* Live Python & Packet Monitoring */}
-        {(activeTab === "all" || activeTab === "monitor") && <PythonMonitorCard />}
+          {(activeTab === "all" || activeTab === "monitor") && <PythonMonitorCard />}
 
-        {/* Evaluator Sinyal RF */}
-        {(activeTab === "all" || activeTab === "rf") && <RfSignalCard />}
+          {(activeTab === "all" || activeTab === "rf") && <RfSignalCard />}
 
-        {/* QR WiFi / Koneksi Aktif Read-Only */}
-        {(activeTab === "all" || activeTab === "qr") && (
-          <ConnectionQrCard activeIp={window.location.host || "192.168.0.111:5173"} />
-        )}
+          {(activeTab === "all" || activeTab === "qr") && <ConnectionQrCard />}
 
-        {/* Multi-Language Architecture Inspector */}
-        {(activeTab === "all" || activeTab === "arch") && <ArchitectureInspectorCard />}
+          {(activeTab === "all" || activeTab === "arch") && <ArchitectureInspectorCard />}
 
-        {/* Riwayat Tes Latensi Persisten */}
-        {(activeTab === "all" || activeTab === "history") && (
-          <LatencyHistoryCard history={history} onClear={clearHistory} />
-        )}
+          {(activeTab === "all" || activeTab === "history") && (
+            <LatencyHistoryCard history={history} onClear={clearHistory} />
+          )}
+        </div>
       </main>
 
-      {/* Bilah navigasi bawah berisi tepat 5 tombol dengan hamburger ≡ di tengah */}
       <nav className="nt-bottom-nav" aria-label="Navigasi Utama">
         <div className="nt-bottom-nav-inner">
           <button
@@ -235,7 +227,6 @@ export default function App() {
         </div>
       </nav>
 
-      {/* Laci menu (Drawer) untuk fitur tambahan */}
       {drawerOpen && (
         <div className="nt-drawer-backdrop" onClick={() => setDrawerOpen(false)}>
           <div className="nt-drawer-panel" onClick={(e) => e.stopPropagation()}>
@@ -252,7 +243,7 @@ export default function App() {
                 Evaluator Sinyal RF
               </button>
               <button type="button" className="nt-btn nt-btn-ghost" onClick={() => selectSection("qr")}>
-                QR WiFi / Koneksi
+                QR WiFi &amp; Koneksi
               </button>
               <button type="button" className="nt-btn nt-btn-ghost" onClick={() => selectSection("history")}>
                 Riwayat Latensi
