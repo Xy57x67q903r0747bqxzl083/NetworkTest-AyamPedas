@@ -536,7 +536,7 @@ export default function VideoTestPage({ onSaveResult }) {
                   key={r.id}
                   type="button"
                   disabled={phase === "running" || resRunner.running}
-                  onClick={() => setActiveResId(r.id)}}
+                  onClick={() => setActiveResId(r.id)}
                 >
                   <strong style={{ fontSize: "0.8rem" }}>{r.label}</strong>
                   <span style={{ fontSize: "0.66rem", color: "#635d56" }}>
