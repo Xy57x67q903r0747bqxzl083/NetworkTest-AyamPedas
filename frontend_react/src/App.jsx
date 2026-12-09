@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import "./styles/dashboard.css";
 import {
-  SERVER_PROFILES,
   PYTHON_SCRIPTS,
   evaluateRfSignal,
   evaluateServiceExperience,
 } from "./data/diagnosticsData";
+import ServerPickerModal, {
+  SPEEDTEST_SERVER_NODES,
+} from "./components/ServerPickerModal";
 import {
   measurePingJitterLive,
   streamDownloadRealtime,
@@ -126,8 +128,9 @@ export default function App() {
   );
   const [activeView, setActiveView] = useState("home");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [serverModalOpen, setServerModalOpen] = useState(false);
 
-  const [profileId, setProfileId] = useState(SERVER_PROFILES[0].id);
+  const [selectedServer, setSelectedServer] = useState(SPEEDTEST_SERVER_NODES[2]);
   const [networkTag, setNetworkTag] = useState("WiFi / FWA");
   const [customDownUrl, setCustomDownUrl] = useState("");
   const [streamCount, setStreamCount] = useState(2);
@@ -219,8 +222,7 @@ export default function App() {
     };
   }, [wifiPayload]);
 
-  const currentProfile = SERVER_PROFILES.find((p) => p.id === profileId) || SERVER_PROFILES[0];
-  const effectiveDownUrl = customDownUrl.trim() || currentProfile.downUrl;
+  const effectiveDownUrl = customDownUrl.trim() || selectedServer.downUrl;
 
   const resetSpeedState = () => {
     setLiveMbps(0);
@@ -229,13 +231,19 @@ export default function App() {
     setSavedNotice("");
   };
 
+  const handleChooseServer = (srv) => {
+    setSelectedServer(srv);
+    resetSpeedState();
+    setSavedNotice(`Server diganti ke ${srv.sponsor} (${srv.city}). Tekan Mulai Uji Kecepatan.`);
+  };
+
   const executeSpeedRun = async ({ forceOnlyDownload = false } = {}) => {
     setRunning(true);
     resetSpeedState();
     setStageLabel(forceOnlyDownload ? "FAST Mode: Cek Ping & Unduh..." : "Mengukur Ping & Jitter...");
 
     try {
-      const pj = await measurePingJitterLive(currentProfile.pingUrl, forceOnlyDownload ? 2 : 3);
+      const pj = await measurePingJitterLive(selectedServer.pingUrl, forceOnlyDownload ? 2 : 3);
 
       setStageLabel(`Unduh Real-Time (${streamCount}x stream)...`);
       const downBytes = forceOnlyDownload ? 2_500_000 : 4_000_000;
@@ -254,7 +262,7 @@ export default function App() {
         setStageLabel("Unggah Real-Time...");
         const upBytes = 1_500_000;
         ul = await runUploadRealtime({
-          upUrl: currentProfile.upUrl,
+          upUrl: selectedServer.upUrl,
           bytesSize: upBytes,
           onTick: ({ instantMbps }) => {
             setLiveMbps(instantMbps);
@@ -263,8 +271,12 @@ export default function App() {
         });
       }
 
+      const serverLabel = customDownUrl.trim()
+        ? "Custom Endpoint"
+        : `${selectedServer.sponsor} (${selectedServer.city})`;
+
       const finalData = {
-        server: customDownUrl.trim() ? "Custom Endpoint" : currentProfile.name,
+        server: serverLabel,
         networkTag,
         downloadMbps: dl,
         uploadMbps: ul,
@@ -286,7 +298,7 @@ export default function App() {
         }
         return next;
       });
-      await runCheck(currentProfile.pingUrl, currentProfile.name);
+      await runCheck(selectedServer.pingUrl, serverLabel);
     } finally {
       setRunning(false);
       setStageLabel("");
@@ -377,42 +389,51 @@ export default function App() {
           </p>
 
           <div className="nt-selector-box">
-            <div className="nt-selector-item">
+            <button
+              type="button"
+              className="nt-selector-item"
+              style={{
+                background: "transparent",
+                border: "none",
+                padding: 0,
+                textAlign: "left",
+                cursor: "pointer",
+              }}
+              onClick={() => setServerModalOpen(true)}
+              disabled={running}
+            >
               <div className="nt-icon-circle">⚡</div>
-              <div>
-                <div className="nt-selector-label">Server Uji</div>
-                <select
-                  className="nt-select-clean"
-                  value={profileId}
-                  onChange={(e) => {
-                    setProfileId(e.target.value);
-                    resetSpeedState();
+              <div style={{ minWidth: 0 }}>
+                <div className="nt-selector-label">Ganti Server ({selectedServer.distanceKm} km)</div>
+                <div
+                  style={{
+                    fontWeight: 800,
+                    fontSize: "0.88rem",
+                    color: "#1f1d1b",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
                   }}
-                  disabled={running}
                 >
-                  {SERVER_PROFILES.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name.split(" ")[0]}
-                    </option>
-                  ))}
-                </select>
+                  {selectedServer.sponsor} ▾
+                </div>
               </div>
-            </div>
+            </button>
 
             <div className="nt-selector-item">
               <div className="nt-icon-circle nt-icon-dark">🌐</div>
-              <div>
-                <div className="nt-selector-label">Jalur / Lokasi</div>
+              <div style={{ minWidth: 0 }}>
+                <div className="nt-selector-label">{selectedServer.city} • Jalur</div>
                 <select
                   className="nt-select-clean"
                   value={networkTag}
                   onChange={(e) => setNetworkTag(e.target.value)}
                   disabled={running}
                 >
-                  <option value="WiFi / FWA">Indonesia • WiFi/FWA</option>
-                  <option value="XL Satu">Indonesia • XL Satu</option>
-                  <option value="Seluler 4G/5G">Indonesia • Seluler</option>
-                  <option value="LAN / Router">Indonesia • LAN/CPE</option>
+                  <option value="WiFi / FWA">WiFi / FWA</option>
+                  <option value="XL Satu">XL Satu</option>
+                  <option value="Seluler 4G/5G">Seluler 4G/5G</option>
+                  <option value="LAN / Router">LAN / Router</option>
                 </select>
               </div>
             </div>
@@ -688,6 +709,13 @@ export default function App() {
           </div>
         </section>
       )}
+
+      <ServerPickerModal
+        open={serverModalOpen}
+        selectedId={selectedServer.id}
+        onClose={() => setServerModalOpen(false)}
+        onSelectServer={handleChooseServer}
+      />
 
       <div className="nt-dock-wrap">
         <nav className="nt-dock" aria-label="Navigasi">
