@@ -30,7 +30,7 @@ import {
   streamDownloadRealtime,
   runUploadRealtime,
 } from "./services/realtimeSpeedService";
-import PaketBaruView from "./components/PaketBaruView";
+import PaketTabBersih from "./components/PaketTabBersih";
 
 function getNowStamp() {
   const now = new Date();
@@ -55,8 +55,6 @@ function getConnectionGrade(res, lossPctNum) {
 }
 
 export default function App() {
-  const [bukaPaketBaru, setBukaPaketBaru] = React.useState(false);
-
   const [view, setView] = useState("home");
   const [menuOpen, setMenuOpen] = useState(false);
   const [pktModalOpen, setPktModalOpen] = useState(false);
@@ -516,87 +514,7 @@ export default function App() {
       {view === "monitor" && <MonitorPaketView onSaveResult={handleSaveMonitorResult} />}
 
       {view !== "home" && view !== "video" && view !== "monitor" && (
-        <div className="ir-sheet-card" style={{ marginTop: 0 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 }}>
-            <h2 className="nt-panel-title">
-              {view === "monitor" && "Monitor Paket"}
-              {view === "history" && `History (${totalHistoryCount})`}
-            </h2>
-
-            {view === "monitor" && (
-              <button
-                type="button"
-                className="ir-pill-btn"
-                onClick={() => setPktModalOpen(true)}
-                title="Buka Semua Log Berjalan"
-                aria-label="Buka Semua Log Berjalan"
-              >
-                <Maximize2 size={14} /> Buka ({pktLogs.length})
-              </button>
-            )}
-          </div>
-
-          {view === "monitor" && (
-            <div>
-              <select className="nt-select-light" value={scriptId} onChange={(e) => setScriptId(e.target.value)}>
-                {PYTHON_SCRIPTS.map((s) => (
-                  <option key={s.id} value={s.id}>{s.title}</option>
-                ))}
-              </select>
-
-              <div className="nt-stats-grid" style={{ marginTop: 10 }}>
-                <div className="nt-stat-box">
-                  <div className="nt-stat-label">Total Paket</div>
-                  <div className="nt-stat-num">{pktStats.total}</div>
-                </div>
-                <div className="nt-stat-box">
-                  <div className="nt-stat-label">Paket Berjalan</div>
-                  <div className="nt-stat-num">{pktStats.ok}</div>
-                </div>
-                <div className="nt-stat-box">
-                  <div className="nt-stat-label">Paket Hilang</div>
-                  <div className="nt-stat-num" style={{ color: pktStats.loss > 0 ? "#b91c1c" : undefined }}>
-                    {pktStats.loss}
-                  </div>
-                </div>
-                <div className="nt-stat-box">
-                  <div className="nt-stat-label">Persentase Loss</div>
-                  <div className="nt-stat-num" style={{ color: pktStats.loss > 0 ? "#b91c1c" : undefined }}>
-                    {lossRate}%
-                  </div>
-                </div>
-              </div>
-
-              <button type="button" className="ir-primary-btn" style={{ marginTop: 10 }} onClick={() => setPktRun((r) => !r)}>
-                {pktRun ? "Hentikan Monitor" : "Mulai Monitor"}
-              </button>
-              <div className="nt-log-box">
-                {pktLogs.length === 0 ? (
-                  "Belum ada log."
-                ) : (
-                  pktLogs.map((l, i) => {
-                    const isLoss = l.includes("LOSS") || l.includes("DROP");
-                    return (
-                      <div key={i} style={{ color: isLoss ? "#b91c1c" : undefined, fontWeight: isLoss ? 700 : 400 }}>
-                        {l}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          )}
-
-          {view === "history" && (
-            <HistoryPanel
-              speedHistory={history}
-              monitorHistory={monitorHistory}
-              videoHistory={videoHistory}
-              onDeleteSelected={handleDeleteSelected}
-              onClearAll={handleClearAllHistory}
-            />
-          )}
-        </div>
+        <PaketTabBersih />
       )}
 
       <nav className="ir-dock-nav" aria-label="Navigasi">
@@ -633,13 +551,6 @@ export default function App() {
         onOpenVideoTest={() => selectTab("video")}
       />
       <ServerPickerModal open={serverModal} selectedId={server.id} onClose={() => setServerModal(false)} onSelectServer={setServer} />
-    
-      <div style={{ marginTop: 12 }}>
-        <PaketBaruView
-          active={bukaPaketBaru}
-          onSelect={() => setBukaPaketBaru((v) => !v)}
-        />
-      </div>
-</div>
+    </div>
   );
 }
