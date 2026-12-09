@@ -3,6 +3,9 @@ import "./styles/dashboard.css";
 import { SERVER_PROFILES } from "./data/diagnosticsData";
 import { runFullSpeedBenchmark } from "./services/speedService";
 import { useLatencyCheck } from "./hooks/useLatencyCheck";
+import DeviceInfoCard from "./components/DeviceInfoCard";
+import ContinuousPingCard from "./components/ContinuousPingCard";
+import EndpointAndReportCard from "./components/EndpointAndReportCard";
 import LatencyHistoryCard from "./components/LatencyHistoryCard";
 import PythonMonitorCard from "./components/PythonMonitorCard";
 import ConnectionQrCard from "./components/ConnectionQrCard";
@@ -20,6 +23,7 @@ export default function App() {
   const [speedStage, setSpeedStage] = useState("");
   const [speedData, setSpeedData] = useState(null);
   const [speedError, setSpeedError] = useState(null);
+  const [pingStats, setPingStats] = useState(null);
 
   const { loading: pingLoading, latencyData, history, runCheck, clearHistory } = useLatencyCheck();
 
@@ -172,6 +176,20 @@ export default function App() {
             </section>
           )}
 
+          {(activeTab === "all" || activeTab === "monitor") && (
+            <ContinuousPingCard onSummaryChange={setPingStats} />
+          )}
+
+          {(activeTab === "all" || activeTab === "info") && <DeviceInfoCard />}
+
+          {(activeTab === "all" || activeTab === "report") && (
+            <EndpointAndReportCard
+              speedData={speedData}
+              pingStats={pingStats}
+              historyCount={history.length}
+            />
+          )}
+
           {(activeTab === "all" || activeTab === "monitor") && <PythonMonitorCard />}
 
           {(activeTab === "all" || activeTab === "rf") && <RfSignalCard />}
@@ -239,11 +257,17 @@ export default function App() {
             <p className="nt-subtitle">Pilih modul spesifik atau tampilkan seluruh panel sekaligus.</p>
 
             <div className="nt-grid-2 nt-mt-12">
+              <button type="button" className="nt-btn nt-btn-ghost" onClick={() => selectSection("info")}>
+                Info Perangkat &amp; Link
+              </button>
+              <button type="button" className="nt-btn nt-btn-ghost" onClick={() => selectSection("report")}>
+                Multi-Endpoint &amp; Laporan
+              </button>
               <button type="button" className="nt-btn nt-btn-ghost" onClick={() => selectSection("rf")}>
                 Evaluator Sinyal RF
               </button>
               <button type="button" className="nt-btn nt-btn-ghost" onClick={() => selectSection("qr")}>
-                QR WiFi &amp; Koneksi
+                QR WiFi &amp; Izin Browser
               </button>
               <button type="button" className="nt-btn nt-btn-ghost" onClick={() => selectSection("history")}>
                 Riwayat Latensi
