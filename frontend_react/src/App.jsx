@@ -1,963 +1,597 @@
-import React, { useEffect, useState } from "react";
-import "./styles/dashboard.css";
+import React, { useEffect, useRef, useState } from "react";
 import {
-  PYTHON_SCRIPTS,
-  evaluateServiceExperience,
-} from "./data/diagnosticsData";
-import ServerPickerModal, {
-  SPEEDTEST_SERVER_NODES,
-} from "./components/ServerPickerModal";
+  Activity,
+  BookmarkPlus,
+  Check,
+  Clock,
+  Download,
+  Gauge,
+  History,
+  LayoutGrid,
+  Maximize2,
+  Play,
+  ShieldCheck,
+  Upload,
+  Video,
+  Zap,
+} from "lucide-react";
+import "./styles/dashboard.css";
+import "./styles/responsive-theme.css";
+import { PYTHON_SCRIPTS } from "./data/diagnosticsData";
+import ServerPickerModal, { SPEEDTEST_SERVER_NODES } from "./components/ServerPickerModal";
+import SpeedDialHero from "./components/SpeedDialHero";
+import QuickMenuModal from "./components/QuickMenuModal";
+import PacketLogModal from "./components/PacketLogModal";
+import HistoryPanel from "./components/HistoryPanel";
+import VideoTestPage from "./components/VideoTestPage";
 import {
   measurePingJitterLive,
   streamDownloadRealtime,
   runUploadRealtime,
 } from "./services/realtimeSpeedService";
-import { checkLatency } from "./services/latencyService";
-import { useLatencyCheck } from "./hooks/useLatencyCheck";
 
-const ENDPOINT_CHECKS = [
-  { id: "cf", label: "Cloudflare Trace", url: "https://1.1.1.1/cdn-cgi/trace" },
-  { id: "goog", label: "Google Connectivity", url: "https://connectivitycheck.gstatic.com/generate_204" },
-  { id: "gh", label: "GitHub API", url: "https://api.github.com" },
-];
-
-function parseTraceText(rawText) {
-  const map = {};
-  rawText.split("\n").forEach((line) => {
-    const idx = line.indexOf("=");
-    if (idx > 0) {
-      map[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
-    }
-  });
-  return map;
+function getNowStamp() {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return {
+    checkedDateIso: `${yyyy}-${mm}-${dd}`,
+    checkedDate: `${dd}/${mm}/${yyyy}`,
+    checkedAt: now.toLocaleTimeString("id-ID", { hour12: false }),
+  };
 }
 
-function CreamSpeedGauge({ valueMbps = 0, maxScale = 100, points = [] }) {
-  const clamped = Math.max(0, Math.min(maxScale, Number(valueMbps) || 0));
-  const ratio = clamped / maxScale;
-  const angleDeg = -180 + ratio * 180;
-  const rad = (angleDeg * Math.PI) / 180;
-  const cx = 170;
-  const cy = 148;
-  const r = 106;
-  const nx = cx + (r - 16) * Math.cos(rad);
-  const ny = cy + (r - 16) * Math.sin(rad);
-
-  const q1 = Math.round(maxScale * 0.25);
-  const q2 = Math.round(maxScale * 0.5);
-  const q3 = Math.round(maxScale * 0.75);
-
-  const sw = 290;
-  const sh = 34;
-  const maxP = Math.max(10, ...points.map((x) => Number(x) || 0));
-  const poly = points
-    .map((v, i) => {
-      const x = points.length <= 1 ? sw / 2 : (i / (points.length - 1)) * sw;
-      const y = sh - 5 - ((Math.max(0, Number(v) || 0) / maxP) * (sh - 10));
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
-
-  return (
-    <div className="nt-gauge-wrap">
-      <svg viewBox="0 0 340 175" className="nt-gauge-svg" aria-label="Meteran Kecepatan Real-Time">
-        <path
-          d="M 64 148 A 106 106 0 0 1 276 148"
-          fill="none"
-          stroke="#ece6de"
-          strokeWidth="12"
-          strokeLinecap="round"
-        />
-        <text x="60" y="166" fontSize="11" fontWeight="700" fill="#3a3632" textAnchor="middle">
-          0
-        </text>
-        <text x="98" y="88" fontSize="11" fontWeight="700" fill="#3a3632" textAnchor="middle">
-          {q1}
-        </text>
-        <text x="170" y="66" fontSize="11" fontWeight="700" fill="#3a3632" textAnchor="middle">
-          {q2}
-        </text>
-        <text x="242" y="88" fontSize="11" fontWeight="700" fill="#3a3632" textAnchor="middle">
-          {q3}
-        </text>
-        <text x="280" y="166" fontSize="11" fontWeight="700" fill="#3a3632" textAnchor="middle">
-          {maxScale}
-        </text>
-
-        <text
-          x={cx}
-          y="120"
-          fontSize="24"
-          fontWeight="800"
-          fill="#1f1d1b"
-          textAnchor="middle"
-        >
-          {Number(clamped).toFixed(2).replace(/\.00$/, "")} Mbps
-        </text>
-
-        <line
-          x1={cx}
-          y1={cy}
-          x2={nx}
-          y2={ny}
-          stroke="#1f1d1b"
-          strokeWidth="3.5"
-          strokeLinecap="round"
-        />
-        <circle cx={cx} cy={cy} r="9" fill="#ff6b57" stroke="#1f1d1b" strokeWidth="2.5" />
-      </svg>
-
-      <div className="nt-gauge-caption">Kecepatan terukur langsung</div>
-
-      {points.length > 1 && (
-        <div className="nt-spark-strip">
-          <div className="nt-spark-meta">
-            <span>Grafik Real-Time</span>
-            <span>{points[points.length - 1]} Mbps</span>
-          </div>
-          <svg viewBox={`0 0 ${sw} ${sh}`} style={{ width: "100%", height: 34, display: "block" }}>
-            <polyline
-              fill="none"
-              stroke="#ff6b57"
-              strokeWidth="2.2"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              points={poly}
-            />
-          </svg>
-        </div>
-      )}
-    </div>
-  );
+function getConnectionGrade(res, lossPctNum) {
+  if (!res) return "Siap";
+  const topSpeed = Number(res.downloadMbps ?? res.uploadMbps ?? 0);
+  const ping = Number(res.pingMs ?? 999);
+  if (lossPctNum > 2 || ping > 150) return "Perlu Cek";
+  if (topSpeed >= 25 && ping <= 80) return "Stabil";
+  if (topSpeed >= 10) return "Cukup";
+  return "Lambat";
 }
 
 export default function App() {
-  const [clockText, setClockText] = useState(() =>
-    new Date().toLocaleTimeString("id-ID", { hour12: false }) + " WIB"
-  );
-  const [activeView, setActiveView] = useState("home");
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [serverModalOpen, setServerModalOpen] = useState(false);
-
-  const [selectedServer, setSelectedServer] = useState(SPEEDTEST_SERVER_NODES[0]);
+  const [view, setView] = useState("home");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [pktModalOpen, setPktModalOpen] = useState(false);
+  const [serverModal, setServerModal] = useState(false);
+  const [server, setServer] = useState(SPEEDTEST_SERVER_NODES[0]);
   const [networkTag, setNetworkTag] = useState("Internet Rakyat");
-  const [customDownUrl, setCustomDownUrl] = useState("");
-  const [streamCount, setStreamCount] = useState(2);
+  const [streams, setStreams] = useState(2);
+  const [testMode, setTestMode] = useState("both");
 
   const [running, setRunning] = useState(false);
-  const [stageLabel, setStageLabel] = useState("");
+  const [stage, setStage] = useState("");
   const [liveMbps, setLiveMbps] = useState(0);
-  const [sparkPoints, setSparkPoints] = useState([]);
-  const [speedResult, setSpeedResult] = useState(null);
-  const [savedNotice, setSavedNotice] = useState("");
+  const [result, setResult] = useState(null);
+  const [savedCurrentResult, setSavedCurrentResult] = useState(false);
 
-  const [apiLogs, setApiLogs] = useState(() => {
+  const [history, setHistory] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem("nt_api_structured_logs_v1") || "[]");
     } catch {
       return [];
     }
   });
-  const [logCopied, setLogCopied] = useState(false);
-  const [historyCleared, setHistoryCleared] = useState(false);
 
-  const [probeRunning, setProbeRunning] = useState(false);
-  const [probeRows, setProbeRows] = useState([]);
+  const [monitorHistory, setMonitorHistory] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("ir_monitor_sessions_v1") || "[]");
+    } catch {
+      return [];
+    }
+  });
+
+  const [videoHistory, setVideoHistory] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("ir_video_test_history_v1") || "[]");
+    } catch {
+      return [];
+    }
+  });
 
   const [scriptId, setScriptId] = useState(PYTHON_SCRIPTS[0].id);
-  const [pktRunning, setPktRunning] = useState(false);
+  const [pktRun, setPktRun] = useState(false);
   const [pktStats, setPktStats] = useState({ total: 0, ok: 0, loss: 0 });
   const [pktLogs, setPktLogs] = useState([]);
-  const [pktLogModalOpen, setPktLogModalOpen] = useState(false);
-  const [pktCopied, setPktCopied] = useState(false);
 
-  const [traceInfo, setTraceInfo] = useState(null);
-  const [traceLoading, setTraceLoading] = useState(false);
+  const activeSessionIdRef = useRef(null);
 
-  const { history, runCheck } = useLatencyCheck();
-
-  useEffect(() => {
-    const t = setInterval(() => {
-      setClockText(new Date().toLocaleTimeString("id-ID", { hour12: false }) + " WIB");
-    }, 1000);
-    return () => clearInterval(t);
-  }, []);
+  const selectTab = (nextView) => {
+    setView(nextView);
+    setMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   useEffect(() => {
-    if (!pktRunning) return undefined;
-    const selected = PYTHON_SCRIPTS.find((s) => s.id === scriptId) || PYTHON_SCRIPTS[0];
-    let seq = 0;
-    let okAcc = 0;
-    let lossAcc = 0;
+    if (!pktRun) {
+      activeSessionIdRef.current = null;
+      return undefined;
+    }
 
-    const id = setInterval(async () => {
+    const sel = PYTHON_SCRIPTS.find((s) => s.id === scriptId) || PYTHON_SCRIPTS[0];
+    const sessionId = `mon-sess-${Date.now()}`;
+    const startStamp = getNowStamp();
+    activeSessionIdRef.current = sessionId;
+
+    let n = 0;
+    let okN = 0;
+    let errN = 0;
+    let minMs = Infinity;
+    let maxMs = 0;
+    let sumMs = 0;
+    let rttCount = 0;
+    const sessionLogs = [];
+
+    const timer = setInterval(async () => {
+      if (activeSessionIdRef.current !== sessionId) return;
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2200);
       const t0 = performance.now();
       let ok = true;
+
       try {
         await fetch(`https://1.1.1.1/cdn-cgi/trace?_=${Date.now()}`, {
           mode: "no-cors",
           cache: "no-store",
+          signal: controller.signal,
         });
       } catch {
         ok = false;
+      } finally {
+        clearTimeout(timeoutId);
       }
+
+      if (activeSessionIdRef.current !== sessionId) return;
+
       const rtt = Math.round(performance.now() - t0);
-      seq += 1;
-      if (ok) okAcc += 1;
-      else lossAcc += 1;
-      const lossPctNow = ((lossAcc / seq) * 100).toFixed(1);
-      const line = `[${new Date().toLocaleTimeString("id-ID", { hour12: false })}] ${selected.title} #${seq} ${ok ? `${rtt}ms` : "DROP"} (${lossPctNow}%)`;
+      n += 1;
+      if (ok) {
+        okN += 1;
+        minMs = Math.min(minMs, rtt);
+        maxMs = Math.max(maxMs, rtt);
+        sumMs += rtt;
+        rttCount += 1;
+      } else {
+        errN += 1;
+      }
 
-      setPktStats({ total: seq, ok: okAcc, loss: lossAcc });
-      setPktLogs((old) => [line, ...old].slice(0, 100));
-    }, selected.intervalMs);
+      const lossPct = ((errN / n) * 100).toFixed(1);
+      const stamp = getNowStamp();
+      const statusText = ok ? `${rtt}ms` : "LOSS/TIMEOUT";
+      const line = `[${stamp.checkedAt}] ${sel.title} #${n} ${statusText} (Loss ${lossPct}%)`;
 
-    return () => clearInterval(id);
-  }, [pktRunning, scriptId]);
+      const nextLogs = [line, ...sessionLogs].slice(0, 60);
+      sessionLogs.length = 0;
+      sessionLogs.push(...nextLogs);
 
-  const effectiveDownUrl = customDownUrl.trim() || selectedServer.downUrl;
+      const avgMs = rttCount > 0 ? Math.round(sumMs / rttCount) : null;
+      const cleanMin = Number.isFinite(minMs) ? minMs : null;
+      const cleanMax = rttCount > 0 ? maxMs : null;
 
-  const resetSpeedState = () => {
-    setLiveMbps(0);
-    setSparkPoints([]);
-    setSpeedResult(null);
-    setSavedNotice("");
-  };
+      setPktStats({ total: n, ok: okN, loss: errN });
+      setPktLogs(nextLogs);
 
-  const handleChooseServer = (srv) => {
-    setSelectedServer(srv);
-    resetSpeedState();
-    setSavedNotice(`Server diganti ke ${srv.sponsor} (${srv.city}). Tekan Mulai Uji Kecepatan.`);
-  };
+      const entry = {
+        id: sessionId,
+        script: sel.title,
+        networkTag,
+        startedAt: startStamp.checkedAt,
+        checkedDateIso: stamp.checkedDateIso,
+        checkedDate: stamp.checkedDate,
+        total: n,
+        ok: okN,
+        loss: errN,
+        lossPct,
+        avgMs,
+        minMs: cleanMin,
+        maxMs: cleanMax,
+        lastDetail: `Hasil akhir #${n} (${statusText}) • Loss ${errN} • ${networkTag}`,
+        checkedAt: stamp.checkedAt,
+        logs: nextLogs,
+      };
 
-  const handleInspectTrace = async () => {
-    setTraceLoading(true);
-    const t0 = performance.now();
-    try {
-      const res = await fetch(`https://1.1.1.1/cdn-cgi/trace?_=${Date.now()}`, {
-        cache: "no-store",
+      setMonitorHistory((prev) => {
+        const withoutCurrent = prev.filter((item) => item.id !== sessionId);
+        const next = [entry, ...withoutCurrent].slice(0, 30);
+        try {
+          localStorage.setItem("ir_monitor_sessions_v1", JSON.stringify(next));
+        } catch {}
+        return next;
       });
-      const txt = await res.text();
-      const parsed = parseTraceText(txt);
-      setTraceInfo({
-        ip: parsed.ip || "-",
-        colo: parsed.colo || "-",
-        loc: parsed.loc || "-",
-        http: parsed.http || "-",
-        tls: parsed.tls || "-",
-        rttMs: Math.round(performance.now() - t0),
-      });
-    } catch {
-      setTraceInfo({ error: "Gagal mengambil trace jaringan" });
-    } finally {
-      setTraceLoading(false);
-    }
-  };
+    }, sel.intervalMs);
 
-  const executeSpeedRun = async ({ forceOnlyDownload = false } = {}) => {
+    return () => clearInterval(timer);
+  }, [pktRun, scriptId, networkTag]);
+
+  const runSpeed = async (onlySingle = false) => {
     setRunning(true);
-    resetSpeedState();
-    setStageLabel(forceOnlyDownload ? "FAST Mode: Cek Ping & Unduh..." : "Mengukur Ping & Jitter...");
+    setResult(null);
+    setSavedCurrentResult(false);
+    setLiveMbps(0);
+    const activeMode = onlySingle ? "down_only" : testMode;
 
     try {
-      const pj = await measurePingJitterLive(selectedServer.pingUrl, forceOnlyDownload ? 2 : 3);
+      setStage("Mengukur Ping & Jitter...");
+      const pj = await measurePingJitterLive(server.pingUrl, 2);
 
-      setStageLabel(`Unduh Real-Time (${streamCount}x stream)...`);
-      const downBytes = forceOnlyDownload ? 2_500_000 : 4_000_000;
-      const dl = await streamDownloadRealtime({
-        downUrl: effectiveDownUrl,
-        bytesSize: downBytes,
-        streams: streamCount,
-        onTick: ({ instantMbps }) => {
-          setLiveMbps(instantMbps);
-          setSparkPoints((prev) => [...prev.slice(-29), instantMbps]);
-        },
-      });
-
-      let ul = null;
-      if (!forceOnlyDownload) {
-        setStageLabel("Unggah Real-Time...");
-        const upBytes = 1_500_000;
-        ul = await runUploadRealtime({
-          upUrl: selectedServer.upUrl,
-          bytesSize: upBytes,
-          onTick: ({ instantMbps }) => {
-            setLiveMbps(instantMbps);
-            setSparkPoints((prev) => [...prev.slice(-29), instantMbps]);
-          },
+      let dl = null;
+      if (activeMode === "both" || activeMode === "down_only") {
+        setStage("Mengukur Kecepatan...");
+        dl = await streamDownloadRealtime({
+          downUrl: server.downUrl,
+          bytesSize: activeMode === "down_only" ? 2_500_000 : 4_000_000,
+          streams,
+          onTick: ({ instantMbps }) => setLiveMbps(instantMbps),
         });
       }
 
-      const serverLabel = customDownUrl.trim()
-        ? "Custom Endpoint"
-        : `${selectedServer.sponsor} (${selectedServer.city})`;
+      let ul = null;
+      if (activeMode === "both" || activeMode === "up_only") {
+        setStage(activeMode === "up_only" ? "Mengukur Kecepatan..." : "Mengukur Sisi Kedua...");
+        ul = await runUploadRealtime({
+          upUrl: server.upUrl,
+          bytesSize: 1_500_000,
+          onTick: ({ instantMbps }) => setLiveMbps(instantMbps),
+        });
+      }
 
-      const finalData = {
-        server: serverLabel,
+      const stamp = getNowStamp();
+      const primaryDialValue = dl ?? ul ?? 0;
+
+      const item = {
+        id: Date.now(),
+        server: `${server.sponsor} (${server.city})`,
         networkTag,
+        testMode: activeMode,
         downloadMbps: dl,
         uploadMbps: ul,
         pingMs: pj.pingMs,
         jitterMs: pj.jitterMs,
-        streams: streamCount,
-        skipUpload: forceOnlyDownload,
-        checkedAt: new Date().toLocaleTimeString("id-ID", { hour12: false }),
+        streams,
+        checkedDateIso: stamp.checkedDateIso,
+        checkedDate: stamp.checkedDate,
+        checkedAt: stamp.checkedAt,
       };
-
-      setSpeedResult(finalData);
-      setLiveMbps(dl);
-      setApiLogs((prev) => {
-        const next = [{ id: Date.now(), ...finalData }, ...prev].slice(0, 30);
-        try {
-          localStorage.setItem("nt_api_structured_logs_v1", JSON.stringify(next));
-        } catch {
-          // abaikan error storage
-        }
-        return next;
-      });
-      await runCheck(selectedServer.pingUrl, serverLabel);
+      setResult(item);
+      setLiveMbps(primaryDialValue);
     } finally {
       setRunning(false);
-      setStageLabel("");
+      setStage("");
     }
   };
 
-  const handleSaveResult = () => {
-    if (!speedResult) {
-      setSavedNotice("Jalankan uji kecepatan dulu sebelum menyimpan.");
-      return;
-    }
-    setSavedNotice("Hasil sudah tercatat di History (tersimpan otomatis).");
+  const handleSaveSpeedResult = () => {
+    if (!result || savedCurrentResult) return;
+    setHistory((prev) => {
+      const next = [result, ...prev].slice(0, 30);
+      try {
+        localStorage.setItem("nt_api_structured_logs_v1", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setSavedCurrentResult(true);
   };
 
-  const handleCopyStructuredLogs = async () => {
-    const csvHeader = "Time,Network,Server,Download_Mbps,Upload_Mbps,Ping_ms,Jitter_ms,Streams";
-    const rows = apiLogs.map(
-      (r) =>
-        `${r.checkedAt},"${r.networkTag || "-"}","${r.server}",${r.downloadMbps},${r.uploadMbps ?? "SKIP"},${r.pingMs},${r.jitterMs},${r.streams}`
-    );
-    try {
-      await navigator.clipboard.writeText([csvHeader, ...rows].join("\n"));
-      setLogCopied(true);
-      setTimeout(() => setLogCopied(false), 1600);
-    } catch {
-      setLogCopied(false);
-    }
+  const handleSaveVideoResult = (videoItem) => {
+    const stamp = getNowStamp();
+    const entry = {
+      ...videoItem,
+      networkTag,
+      checkedDateIso: stamp.checkedDateIso,
+      checkedDate: stamp.checkedDate,
+      checkedAt: videoItem.checkedAt || stamp.checkedAt,
+    };
+    setVideoHistory((prev) => {
+      const next = [entry, ...prev].slice(0, 30);
+      try {
+        localStorage.setItem("ir_video_test_history_v1", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
   };
 
-  const handleClearHistory = () => {
-    setApiLogs([]);
+  const handleDeleteSelected = (keys) => {
+    const keySet = new Set(keys);
+    setHistory((prev) => {
+      const next = prev.filter((h) => !keySet.has(`sp-${h.id}`));
+      try {
+        localStorage.setItem("nt_api_structured_logs_v1", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setMonitorHistory((prev) => {
+      const next = prev.filter((m) => !keySet.has(`mn-${m.id}`));
+      try {
+        localStorage.setItem("ir_monitor_sessions_v1", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+    setVideoHistory((prev) => {
+      const next = prev.filter((v) => !keySet.has(`vd-${v.id}`));
+      try {
+        localStorage.setItem("ir_video_test_history_v1", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleClearAllHistory = () => {
+    setHistory([]);
+    setMonitorHistory([]);
+    setVideoHistory([]);
     try {
       localStorage.removeItem("nt_api_structured_logs_v1");
-    } catch {
-      // abaikan error storage
-    }
-    setHistoryCleared(true);
-    setTimeout(() => setHistoryCleared(false), 1500);
+      localStorage.removeItem("ir_monitor_sessions_v1");
+      localStorage.removeItem("ir_video_test_history_v1");
+    } catch {}
   };
 
-  const handleCopyPacketLogs = async () => {
-    if (!pktLogs.length) return;
-    try {
-      await navigator.clipboard.writeText(pktLogs.join("\n"));
-      setPktCopied(true);
-      setTimeout(() => setPktCopied(false), 1600);
-    } catch {
-      setPktCopied(false);
-    }
-  };
-
-  const handleRunMultiProbe = async () => {
-    setProbeRunning(true);
-    const list = [];
-    for (const ep of ENDPOINT_CHECKS) {
-      const res = await checkLatency(ep.url);
-      list.push({
-        id: ep.id,
-        label: ep.label,
-        ok: Boolean(res.success),
-        ms: res.success ? res.latencyMs : null,
-        error: res.error || null,
-        time: res.checkedAt,
-      });
-    }
-    setProbeRows(list);
-    setProbeRunning(false);
-  };
-
-  const serviceEval = speedResult
-    ? evaluateServiceExperience({
-        downloadMbps: speedResult.downloadMbps,
-        uploadMbps: speedResult.uploadMbps ?? speedResult.downloadMbps * 0.4,
-        pingMs: speedResult.pingMs,
-        jitterMs: speedResult.jitterMs,
-      })
-    : null;
-
-  const latestMbps = speedResult?.downloadMbps ?? apiLogs[0]?.downloadMbps ?? 0;
-  const videoLadder = [
-    { label: "720p HD", minMbps: 3 },
-    { label: "1080p FHD", minMbps: 8 },
-    { label: "4K UHD", minMbps: 25 },
-  ];
-
-  const lossPct = pktStats.total > 0 ? ((pktStats.loss / pktStats.total) * 100).toFixed(1) : "0.0";
-
-  const goTab = (tab) => {
-    setActiveView(tab);
-    setDrawerOpen(false);
-  };
+  const lossRateNum = pktStats.total > 0 ? (pktStats.loss / pktStats.total) * 100 : 0;
+  const lossRate = lossRateNum.toFixed(1);
+  const totalHistoryCount = history.length + monitorHistory.length + videoHistory.length;
+  const heroValue = running ? liveMbps : result ? (result.downloadMbps ?? result.uploadMbps ?? 0) : 0;
+  const gradeLabel = getConnectionGrade(result, lossRateNum);
 
   return (
-    <div className="nt-shell">
-      <header className="nt-header-top">
-        <div className="nt-brand-wrap">
-          <span className="nt-coral-dot" />
-          <h1 className="nt-brand-title">networktest-ayampedas</h1>
-        </div>
-        <div className="nt-header-meta">
-          <span className="nt-clock">{clockText}</span>
-          <span className="nt-ready-pill">{running ? "Menguji" : "Siap"}</span>
-        </div>
-      </header>
-      <div className="nt-header-sub">UJI Kecepatan • Download, Upload, PIng &amp; Jitter</div>
+    <div className="ir-app-shell">
+      {view === "home" && (
+        <div className="ir-desktop-grid">
+          <div>
+            <SpeedDialHero
+              valueMbps={heroValue}
+              stageLabel={stage}
+              running={running}
+              serverName={server.sponsor}
+              networkTag={networkTag}
+              onOpenServerModal={() => setServerModal(true)}
+              onChangeNetworkTag={setNetworkTag}
+            />
 
-      {activeView === "home" && (
-        <section className="nt-panel">
-          <div className="nt-panel-head">
-            <h2 className="nt-panel-title">Uji Kecepatan</h2>
-            <span className="nt-chip-soft">{running ? stageLabel || "Berjalan" : "Siap Diuji"}</span>
-          </div>
-
-          <p className="nt-panel-desc">
-            Tekan Mulai Uji Kecepatan untuk mengukir Download, Upload, Ping, Jitter, dan stabilitas koneksi.
-          </p>
-
-          <div className="nt-selector-box">
-            <button
-              type="button"
-              className="nt-selector-item"
-              style={{
-                background: "transparent",
-                border: "none",
-                padding: 0,
-                textAlign: "left",
-                cursor: "pointer",
-              }}
-              onClick={() => setServerModalOpen(true)}
-              disabled={running}
-            >
-              <div className="nt-icon-circle">⚡</div>
-              <div style={{ minWidth: 0 }}>
-                <div className="nt-selector-label">Ganti Server ({selectedServer.distanceKm} km)</div>
-                <div
-                  style={{
-                    fontWeight: 800,
-                    fontSize: "0.88rem",
-                    color: "#1f1d1b",
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {selectedServer.sponsor} ▾
+            <div className="ir-metrics-strip">
+              <div className="ir-metric-box">
+                <div className="ir-metric-label"><Download size={12} /> Mbps 1</div>
+                <div className="ir-metric-val">
+                  {result?.downloadMbps ?? (result?.testMode === "up_only" ? "--" : "--")}
                 </div>
               </div>
-            </button>
-
-            <div className="nt-selector-item">
-              <div className="nt-icon-circle nt-icon-dark">🌐</div>
-              <div style={{ minWidth: 0 }}>
-                <div className="nt-selector-label">{selectedServer.city} • Jalur</div>
-                <select
-                  className="nt-select-clean"
-                  value={networkTag}
-                  onChange={(e) => setNetworkTag(e.target.value)}
-                  disabled={running}
-                >
-                  <option value="Internet Rakyat">Internet Rakyat</option>
-                  <option value="WiFi / FWA">WiFi / FWA</option>
-                  <option value="XL Satu">XL Satu</option>
-                  <option value="Seluler 4G/5G">Seluler 4G/5G</option>
-                  <option value="LAN / Router">LAN / Router</option>
-                </select>
+              <div className="ir-metric-box">
+                <div className="ir-metric-label"><Upload size={12} /> Mbps 2</div>
+                <div className="ir-metric-val">{result?.uploadMbps ?? "--"}</div>
+              </div>
+              <div className="ir-metric-box">
+                <div className="ir-metric-label"><Clock size={12} /> Latency/ms</div>
+                <div className="ir-metric-val">{result ? result.pingMs : "--"}</div>
+              </div>
+              <div className="ir-metric-box">
+                <div className="ir-metric-label"><Activity size={12} /> Jitter/ms</div>
+                <div className="ir-metric-val">{result ? result.jitterMs : "--"}</div>
+              </div>
+              <div className="ir-metric-box">
+                <div className="ir-metric-label">Loss/%</div>
+                <div className="ir-metric-val">{lossRate}</div>
+              </div>
+              <div
+                className="ir-metric-box"
+                onClick={result && !running && !savedCurrentResult ? handleSaveSpeedResult : undefined}
+                style={{
+                  cursor: result && !running && !savedCurrentResult ? "pointer" : "default",
+                  background: savedCurrentResult ? "#fff0ed" : undefined,
+                  borderColor: savedCurrentResult ? "#ff6b57" : undefined,
+                }}
+                title={result ? "Klik untuk simpan hasil ke History" : "Status kualitas jaringan"}
+              >
+                <div className="ir-metric-label"><ShieldCheck size={12} /> Kualitas</div>
+                <div className="ir-metric-val" style={{ fontSize: "1.05rem" }}>
+                  {running ? "Uji..." : gradeLabel}
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="nt-mini-row">
-            <select
-              className="nt-select-light"
-              value={streamCount}
-              onChange={(e) => {
-                setStreamCount(Number(e.target.value));
-                resetSpeedState();
-              }}
-              disabled={running}
-              aria-label="Jumlah Stream"
-            >
-              <option value={1}>1 Stream (Single)</option>
-              <option value={2}>2 Stream (Dual)</option>
-              <option value={4}>4 Stream (Quad)</option>
-            </select>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8, marginTop: 12 }}>
+              <button type="button" className="ir-primary-btn" onClick={() => runSpeed(false)} disabled={running}>
+                <Play size={16} /> {running ? "Menguji..." : "Mulai Uji Kecepatan"}
+              </button>
+              <button type="button" className="ir-pill-btn" onClick={() => runSpeed(true)} disabled={running}>
+                <Zap size={15} /> FAST
+              </button>
+            </div>
 
-            <input
-              className="nt-input-light"
-              placeholder="URL Download Kustom (opsional)"
-              value={customDownUrl}
-              onChange={(e) => {
-                setCustomDownUrl(e.target.value);
-                resetSpeedState();
-              }}
-              disabled={running}
-            />
-          </div>
-
-          <div className="nt-divider-bar" />
-
-          <CreamSpeedGauge
-            valueMbps={running ? liveMbps : speedResult ? speedResult.downloadMbps : 0}
-            maxScale={100}
-            points={sparkPoints}
-          />
-
-          <button
-            type="button"
-            className="nt-btn-coral"
-            onClick={() => executeSpeedRun({ forceOnlyDownload: false })}
-            disabled={running}
-          >
-            {running ? stageLabel || "Sedang Menguji..." : "Mulai Uji Kecepatan"}
-          </button>
-
-          <div className="nt-fast-row">
-            <button
-              type="button"
-              className="nt-btn-fast"
-              onClick={() => executeSpeedRun({ forceOnlyDownload: true })}
-              disabled={running}
-            >
-              ⚡ Uji Unduh Instan (FAST)
-            </button>
-            <button
-              type="button"
-              className="nt-btn-fast"
-              style={{ flex: "0 0 auto" }}
-              onClick={handleSaveResult}
-            >
-              Simpan
-            </button>
-          </div>
-
-          {savedNotice && <p className="nt-panel-desc">{savedNotice}</p>}
-
-          {!running && speedResult && (
-            <>
-              <div className="nt-stats-grid">
-                <div className="nt-stat-box">
-                  <div className="nt-stat-label">Download</div>
-                  <div className="nt-stat-num">{speedResult.downloadMbps} Mbps</div>
-                </div>
-                <div className="nt-stat-box">
-                  <div className="nt-stat-label">Upload</div>
-                  <div className="nt-stat-num">
-                    {speedResult.uploadMbps !== null ? `${speedResult.uploadMbps} Mbps` : "Dilewati"}
-                  </div>
-                </div>
-                <div className="nt-stat-box">
-                  <div className="nt-stat-label">Ping</div>
-                  <div className="nt-stat-num">{speedResult.pingMs} ms</div>
-                </div>
-                <div className="nt-stat-box">
-                  <div className="nt-stat-label">Jitter</div>
-                  <div className="nt-stat-num">{speedResult.jitterMs} ms</div>
-                </div>
-              </div>
-
-              {serviceEval && (
-                <div className="nt-service-grid">
-                  <div className="nt-service-pill">
-                    <div className="nt-service-k">Browsing Web</div>
-                    <div className="nt-service-v">{serviceEval.browsing}</div>
-                  </div>
-                  <div className="nt-service-pill">
-                    <div className="nt-service-k">Video Streaming</div>
-                    <div className="nt-service-v">{serviceEval.streaming}</div>
-                  </div>
-                  <div className="nt-service-pill">
-                    <div className="nt-service-k">Game / Real-Time</div>
-                    <div className="nt-service-v">{serviceEval.gaming}</div>
-                  </div>
-                  <div className="nt-service-pill">
-                    <div className="nt-service-k">Kapasitas Unggah</div>
-                    <div className="nt-service-v">{serviceEval.uploadScore}</div>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </section>
-      )}
-
-      {activeView === "console" && (
-        <section className="nt-panel">
-          <div className="nt-panel-head">
-            <h2 className="nt-panel-title">Log Terstruktur &amp; Endpoint</h2>
-            <span className="nt-chip-soft">{apiLogs.length} Log</span>
-          </div>
-          <p className="nt-panel-desc">
-            Rekaman hasil uji format tabular/CSV dan pengecekan beberapa endpoint.
-          </p>
-
-          <div className="nt-mini-row" style={{ marginTop: 0 }}>
-            <button
-              type="button"
-              className="nt-btn-coral"
-              onClick={handleRunMultiProbe}
-              disabled={probeRunning}
-            >
-              {probeRunning ? "Menguji..." : "Cek Endpoint"}
-            </button>
-            <button
-              type="button"
-              className="nt-btn-save"
-              style={{ marginTop: 0 }}
-              onClick={handleCopyStructuredLogs}
-            >
-              {logCopied ? "CSV Tersalin" : "Salin CSV Log"}
-            </button>
-          </div>
-
-          <div className="nt-log-box">
-            {probeRows.map((r) => (
-              <div key={r.id} className="nt-log-entry">
-                [{r.time}] {r.label} -&gt; {r.ok ? `${r.ms} ms` : `Gagal (${r.error})`}
-              </div>
-            ))}
-            {apiLogs.length === 0 ? (
-              <div>Belum ada log hasil speed test.</div>
-            ) : (
-              apiLogs.map((item) => (
-                <div key={item.id} className="nt-log-entry">
-                  [{item.checkedAt}] {item.networkTag || "Link"} • {item.server} ({item.streams}x) | ↓
-                  {item.downloadMbps} Mbps | ↑
-                  {item.uploadMbps !== null ? `${item.uploadMbps} Mbps` : "SKIP"} | Ping {item.pingMs}ms | Jitter{" "}
-                  {item.jitterMs}ms
-                </div>
-              ))
-            )}
-            {history.slice(0, 4).map((h) => (
-              <div key={h.id} className="nt-log-entry">
-                [Ping {h.checkedAt}] {h.targetLabel}: {h.success ? `${h.latencyMs} ms` : h.error}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {activeView === "monitor" && (
-        <section className="nt-panel">
-          <div className="nt-panel-head">
-            <h2 className="nt-panel-title">Monitor Paket</h2>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <span className="nt-chip-soft">Loss {lossPct}%</span>
+            {result && !running && (
               <button
                 type="button"
-                className="nt-chip-soft"
-                onClick={() => setPktLogModalOpen(true)}
+                className="ir-pill-btn"
+                style={{ width: "100%", justifyContent: "center", padding: "10px", marginTop: 8 }}
+                onClick={handleSaveSpeedResult}
+                disabled={savedCurrentResult}
+              >
+                {savedCurrentResult ? <Check size={15} /> : <BookmarkPlus size={15} />}
+                {savedCurrentResult ? "Tersimpan ke History" : "Simpan Hasil ke History"}
+              </button>
+            )}
+          </div>
+
+          <div className="ir-sheet-card">
+            <h2 className="nt-panel-title">Konfigurasi Uji Kecepatan</h2>
+            <p className="nt-panel-desc">Pilih mode satu arah atau keduanya agar pengukuran seimbang.</p>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, marginBottom: 10 }}>
+              <button
+                type="button"
+                className="ir-pill-btn"
+                onClick={() => setTestMode("both")}
+                style={{
+                  justifyContent: "center",
+                  padding: "8px 6px",
+                  fontSize: "0.75rem",
+                  background: testMode === "both" ? "#fff0ed" : undefined,
+                  borderColor: testMode === "both" ? "#ff6b57" : undefined,
+                }}
+              >
+                Keduanya
+              </button>
+              <button
+                type="button"
+                className="ir-pill-btn"
+                onClick={() => setTestMode("down_only")}
+                style={{
+                  justifyContent: "center",
+                  padding: "8px 6px",
+                  fontSize: "0.75rem",
+                  background: testMode === "down_only" ? "#fff0ed" : undefined,
+                  borderColor: testMode === "down_only" ? "#ff6b57" : undefined,
+                }}
+              >
+                1 Saja (Arah 1)
+              </button>
+              <button
+                type="button"
+                className="ir-pill-btn"
+                onClick={() => setTestMode("up_only")}
+                style={{
+                  justifyContent: "center",
+                  padding: "8px 6px",
+                  fontSize: "0.75rem",
+                  background: testMode === "up_only" ? "#fff0ed" : undefined,
+                  borderColor: testMode === "up_only" ? "#ff6b57" : undefined,
+                }}
+              >
+                1 Saja (Arah 2)
+              </button>
+            </div>
+
+            <select className="nt-select-light" value={streams} onChange={(e) => setStreams(Number(e.target.value))}>
+              <option value={1}>1 Stream</option>
+              <option value={2}>2 Stream</option>
+              <option value={4}>4 Stream</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {view === "video" && <VideoTestPage onSaveResult={handleSaveVideoResult} />}
+
+      {view !== "home" && view !== "video" && (
+        <div className="ir-sheet-card" style={{ marginTop: 0 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 }}>
+            <h2 className="nt-panel-title">
+              {view === "monitor" && "Monitor Paket"}
+              {view === "history" && `History (${totalHistoryCount})`}
+            </h2>
+
+            {view === "monitor" && (
+              <button
+                type="button"
+                className="ir-pill-btn"
+                onClick={() => setPktModalOpen(true)}
                 title="Buka Semua Log Berjalan"
                 aria-label="Buka Semua Log Berjalan"
               >
-                ⛶ Buka ({pktLogs.length})
+                <Maximize2 size={14} /> Buka ({pktLogs.length})
               </button>
-            </div>
-          </div>
-          <p className="nt-panel-desc">Pantau total paket, paket berjalan, dan paket hilang.</p>
-
-          <select className="nt-select-light" value={scriptId} onChange={(e) => setScriptId(e.target.value)}>
-            {PYTHON_SCRIPTS.map((s) => (
-              <option key={s.id} value={s.id}>{s.title}</option>
-            ))}
-          </select>
-
-          <div className="nt-stats-grid">
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Total Paket</div>
-              <div className="nt-stat-num">{pktStats.total}</div>
-            </div>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Paket Berjalan</div>
-              <div className="nt-stat-num">{pktStats.ok}</div>
-            </div>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Paket Hilang</div>
-              <div className="nt-stat-num">{pktStats.loss}</div>
-            </div>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Persentase Loss</div>
-              <div className="nt-stat-num">{lossPct}%</div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            className="nt-btn-coral"
-            style={{ marginTop: 12 }}
-            onClick={() => setPktRunning((r) => !r)}
-          >
-            {pktRunning ? "Hentikan Monitor" : "Mulai Monitor Paket"}
-          </button>
-
-          <div className="nt-log-box">
-            {pktLogs.length === 0 ? (
-              "Belum ada log paket."
-            ) : (
-              pktLogs.slice(0, 12).map((l, i) => (
-                <div key={i} className="nt-log-entry">
-                  {l}
-                </div>
-              ))
             )}
           </div>
-        </section>
-      )}
 
-      {activeView === "history" && (
-        <section className="nt-panel">
-          <div className="nt-panel-head">
-            <h2 className="nt-panel-title">History Uji Jaringan</h2>
-            <span className="nt-chip-soft">{apiLogs.length} Riwayat</span>
-          </div>
-          <p className="nt-panel-desc">
-            Daftar riwayat hasil uji kecepatan (Download, Upload, Ping, Jitter, dan server) yang tersimpan di browser.
-          </p>
+          {view === "monitor" && (
+            <div>
+              <select className="nt-select-light" value={scriptId} onChange={(e) => setScriptId(e.target.value)}>
+                {PYTHON_SCRIPTS.map((s) => (
+                  <option key={s.id} value={s.id}>{s.title}</option>
+                ))}
+              </select>
 
-          <div className="nt-mini-row" style={{ marginTop: 0 }}>
-            <button
-              type="button"
-              className="nt-btn-fast"
-              onClick={handleCopyStructuredLogs}
-            >
-              {logCopied ? "CSV Tersalin" : "Salin CSV"}
-            </button>
-            <button
-              type="button"
-              className="nt-btn-fast"
-              onClick={handleClearHistory}
-            >
-              {historyCleared ? "Riwayat Dihapus" : "Hapus History"}
-            </button>
-          </div>
-
-          <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-            {apiLogs.length === 0 ? (
-              <div className="nt-stat-box" style={{ textAlign: "left" }}>
-                <div className="nt-stat-label">Belum ada history pengujian</div>
-                <div className="nt-panel-desc" style={{ marginTop: 4 }}>
-                  Jalankan uji kecepatan di tab beranda agar hasilnya otomatis tercatat di sini.
+              <div className="nt-stats-grid" style={{ marginTop: 10 }}>
+                <div className="nt-stat-box">
+                  <div className="nt-stat-label">Total Paket</div>
+                  <div className="nt-stat-num">{pktStats.total}</div>
                 </div>
-              </div>
-            ) : (
-              apiLogs.map((item) => (
-                <div key={item.id} className="nt-stat-box" style={{ textAlign: "left" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                    <strong style={{ fontSize: "0.9rem", color: "#1f1d1b" }}>
-                      ↓ {item.downloadMbps} Mbps • ↑ {item.uploadMbps !== null ? `${item.uploadMbps} Mbps` : "SKIP"}
-                    </strong>
-                    <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "#5c5752" }}>
-                      {item.checkedAt}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: "0.78rem", color: "#5c5752", marginTop: 4 }}>
-                    {item.networkTag || "Internet Rakyat"} • {item.server} • Ping {item.pingMs} ms • Jitter {item.jitterMs} ms
+                <div className="nt-stat-box">
+                  <div className="nt-stat-label">Paket Berjalan</div>
+                  <div className="nt-stat-num">{pktStats.ok}</div>
+                </div>
+                <div className="nt-stat-box">
+                  <div className="nt-stat-label">Paket Hilang</div>
+                  <div className="nt-stat-num" style={{ color: pktStats.loss > 0 ? "#b91c1c" : undefined }}>
+                    {pktStats.loss}
                   </div>
                 </div>
-              ))
-            )}
-          </div>
-        </section>
-      )}
-
-      {pktLogModalOpen && (
-        <div className="nt-sheet-backdrop" onClick={() => setPktLogModalOpen(false)}>
-          <div
-            className="nt-sheet"
-            style={{ maxHeight: "86vh", display: "flex", flexDirection: "column" }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="nt-panel-head">
-              <h2 className="nt-panel-title">Log Paket Berjalan ({pktLogs.length})</h2>
-              <button
-                type="button"
-                className="nt-chip-soft"
-                onClick={() => setPktLogModalOpen(false)}
-              >
-                Tutup
-              </button>
-            </div>
-
-            <div className="nt-mini-row">
-              <button type="button" className="nt-btn-fast" onClick={handleCopyPacketLogs}>
-                {pktCopied ? "Log Tersalin" : "Salin Semua Log"}
-              </button>
-              <button
-                type="button"
-                className="nt-btn-fast"
-                onClick={() => {
-                  setPktLogs([]);
-                  setPktStats({ total: 0, ok: 0, loss: 0 });
-                }}
-              >
-                Bersihkan Log
-              </button>
-            </div>
-
-            <div
-              className="nt-log-box"
-              style={{ flex: 1, maxHeight: "62vh", overflowY: "auto", marginTop: 10 }}
-            >
-              {pktLogs.length === 0 ? (
-                <div>Belum ada log paket yang berjalan.</div>
-              ) : (
-                pktLogs.map((line, idx) => (
-                  <div key={idx} className="nt-log-entry">
-                    {line}
+                <div className="nt-stat-box">
+                  <div className="nt-stat-label">Persentase Loss</div>
+                  <div className="nt-stat-num" style={{ color: pktStats.loss > 0 ? "#b91c1c" : undefined }}>
+                    {lossRate}%
                   </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <ServerPickerModal
-        open={serverModalOpen}
-        selectedId={selectedServer.id}
-        onClose={() => setServerModalOpen(false)}
-        onSelectServer={handleChooseServer}
-      />
-
-      <div className="nt-dock-wrap">
-        <nav className="nt-dock" aria-label="Navigasi">
-          <button
-            type="button"
-            className={`nt-dock-btn ${activeView === "home" ? "active" : ""}`}
-            onClick={() => goTab("home")}
-            title="Uji Kecepatan"
-          >
-            ⌂
-          </button>
-          <button
-            type="button"
-            className={`nt-dock-btn ${activeView === "console" ? "active" : ""}`}
-            onClick={() => goTab("console")}
-            title="Log & Endpoint"
-          >
-            &gt;_
-          </button>
-          <button
-            type="button"
-            className="nt-dock-btn nt-dock-center"
-            onClick={() => setDrawerOpen(true)}
-            title="Menu"
-          >
-            ≡
-          </button>
-          <button
-            type="button"
-            className={`nt-dock-btn ${activeView === "monitor" ? "active" : ""}`}
-            onClick={() => goTab("monitor")}
-            title="Monitor Paket"
-          >
-            ▮▮▮
-          </button>
-          <button
-            type="button"
-            className={`nt-dock-btn ${activeView === "history" ? "active" : ""}`}
-            onClick={() => goTab("history")}
-            title="History"
-          >
-            🕒
-          </button>
-        </nav>
-      </div>
-
-      {drawerOpen && (
-        <div className="nt-sheet-backdrop" onClick={() => setDrawerOpen(false)}>
-          <div
-            className="nt-sheet"
-            style={{ maxHeight: "86vh", overflowY: "auto" }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="nt-panel-head">
-              <h2 className="nt-panel-title">Menu Cepat • {networkTag}</h2>
-              <button type="button" className="nt-chip-soft" onClick={() => setDrawerOpen(false)}>Tutup</button>
-            </div>
-
-            <div className="nt-stats-grid">
-              <button type="button" className="nt-btn-coral" onClick={() => goTab("home")}>Uji Kecepatan</button>
-              <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("console")}>Log &amp; Endpoint</button>
-              <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("monitor")}>Monitor Paket</button>
-              <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("history")}>History</button>
-            </div>
-
-            <div className="nt-stat-box" style={{ marginTop: 12, textAlign: "left" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <strong style={{ fontSize: "0.88rem", color: "#1f1d1b" }}>
-                  Cek IP, Colo &amp; Trace Jaringan
-                </strong>
-                <button
-                  type="button"
-                  className="nt-chip-soft"
-                  onClick={handleInspectTrace}
-                  disabled={traceLoading}
-                >
-                  {traceLoading ? "Memuat..." : "Ambil Trace"}
-                </button>
+                </div>
               </div>
-              {traceInfo ? (
-                traceInfo.error ? (
-                  <div className="nt-panel-desc" style={{ marginTop: 6 }}>{traceInfo.error}</div>
+
+              <button type="button" className="ir-primary-btn" style={{ marginTop: 10 }} onClick={() => setPktRun((r) => !r)}>
+                {pktRun ? "Hentikan Monitor" : "Mulai Monitor"}
+              </button>
+              <div className="nt-log-box">
+                {pktLogs.length === 0 ? (
+                  "Belum ada log."
                 ) : (
-                  <div style={{ fontSize: "0.78rem", color: "#3a3632", marginTop: 6, lineHeight: 1.5 }}>
-                    IP: <strong>{traceInfo.ip}</strong> • Colo: <strong>{traceInfo.colo}</strong> ({traceInfo.loc}) • RTT:{" "}
-                    <strong>{traceInfo.rttMs} ms</strong>
-                    <br />
-                    Proto: {traceInfo.http} • TLS: {traceInfo.tls}
-                  </div>
-                )
-              ) : (
-                <div className="nt-panel-desc" style={{ marginTop: 6 }}>
-                  Tekan <strong>Ambil Trace</strong> untuk melihat IP publik, kode PoP/Colo, dan protokol koneksi.
-                </div>
-              )}
-            </div>
-
-            <div className="nt-stat-box" style={{ marginTop: 10, textAlign: "left" }}>
-              <strong style={{ fontSize: "0.88rem", color: "#1f1d1b" }}>
-                Kesiapan Resolusi Video ({latestMbps} Mbps)
-              </strong>
-              <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                {videoLadder.map((v) => {
-                  const ready = latestMbps >= v.minMbps;
-                  return (
-                    <span
-                      key={v.label}
-                      className="nt-chip-soft"
-                      style={{
-                        backgroundColor: ready ? "#e8f5e9" : "#f5f0ea",
-                        color: ready ? "#1b5e20" : "#5c5752",
-                      }}
-                    >
-                      {v.label} (≥{v.minMbps}M): {ready ? "Siap" : "Perlu ↑"}
-                    </span>
-                  );
-                })}
+                  pktLogs.map((l, i) => {
+                    const isLoss = l.includes("LOSS") || l.includes("DROP");
+                    return (
+                      <div key={i} style={{ color: isLoss ? "#b91c1c" : undefined, fontWeight: isLoss ? 700 : 400 }}>
+                        {l}
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
-          </div>
+          )}
+
+          {view === "history" && (
+            <HistoryPanel
+              speedHistory={history}
+              monitorHistory={monitorHistory}
+              videoHistory={videoHistory}
+              onDeleteSelected={handleDeleteSelected}
+              onClearAll={handleClearAllHistory}
+            />
+          )}
         </div>
       )}
+
+      <nav className="ir-dock-nav" aria-label="Navigasi">
+        <button type="button" className={`ir-dock-item ${view === "home" ? "active" : ""}`} onClick={() => selectTab("home")} title="Kecepatan">
+          <Gauge size={20} />
+        </button>
+        <button type="button" className={`ir-dock-item ${view === "video" ? "active" : ""}`} onClick={() => selectTab("video")} title="Test Video">
+          <Video size={20} />
+        </button>
+        <button type="button" className="ir-dock-item ir-dock-center" onClick={() => setMenuOpen(true)} title="Menu Cepat">
+          <LayoutGrid size={20} />
+        </button>
+        <button type="button" className={`ir-dock-item ${view === "monitor" ? "active" : ""}`} onClick={() => selectTab("monitor")} title="Monitor Paket">
+          <Activity size={20} />
+        </button>
+        <button type="button" className={`ir-dock-item ${view === "history" ? "active" : ""}`} onClick={() => selectTab("history")} title="History">
+          <History size={20} />
+        </button>
+      </nav>
+
+      <PacketLogModal
+        open={pktModalOpen}
+        onClose={() => setPktModalOpen(false)}
+        logs={pktLogs}
+        onClear={() => {
+          setPktLogs([]);
+          setPktStats({ total: 0, ok: 0, loss: 0 });
+        }}
+      />
+      <QuickMenuModal
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onNavigate={selectTab}
+        onOpenVideoTest={() => selectTab("video")}
+      />
+      <ServerPickerModal open={serverModal} selectedId={server.id} onClose={() => setServerModal(false)} onSelectServer={setServer} />
     </div>
   );
 }
