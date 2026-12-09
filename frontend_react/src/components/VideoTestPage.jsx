@@ -295,30 +295,6 @@ export default function VideoTestPage({ onSaveResult }) {
             {phase === "running" ? "Sedang Menguji Video..." : "Mulai Uji Video"}
           </button>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
-            <button
-              type="button"
-              className="ir-pill-btn"
-              style={{ justifyContent: "center", padding: "10px" }}
-              onClick={() => runYouTubeResolutionAuto(activeResId)}
-              disabled={phase === "running" || resRunner.running}
-            >
-              <Film size={14} />
-              {resRunner.running ? `Uji ${activeResObj.label}...` : "Test Resolusi Video"}
-            </button>
-
-            <button
-              type="button"
-              className="ir-pill-btn"
-              style={{ justifyContent: "center", padding: "10px" }}
-              onClick={handleSave}
-              disabled={!report && !resReport}
-            >
-              <BookmarkPlus size={14} />
-              {savedNotice ? "Tersimpan" : "Simpan Hasil Test"}
-            </button>
-          </div>
-
           <div
             style={{
               marginTop: 4,
@@ -337,7 +313,7 @@ export default function VideoTestPage({ onSaveResult }) {
                   fontSize: "0.82rem",
                   fontWeight: 800,
                   lineHeight: 1.25,
-                  color: "#1f1d1b",
+                  color: "#141210",
                 }}
               >
                 Resolusi Video
@@ -347,7 +323,7 @@ export default function VideoTestPage({ onSaveResult }) {
                   fontSize: "0.72rem",
                   fontWeight: 600,
                   lineHeight: 1.25,
-                  color: "#635d56",
+                  color: "#57524c",
                 }}
               >
                 (240p - 2160p)
@@ -365,10 +341,10 @@ export default function VideoTestPage({ onSaveResult }) {
             >
               <span
                 style={{
-                  fontSize: "0.76rem",
+                  fontSize: "0.78rem",
                   fontWeight: 800,
                   lineHeight: 1.25,
-                  color: "#ff6b57",
+                  color: "#e05543",
                 }}
               >
                 Beban {activeResObj.ytBitrateMbps} Mbps
@@ -378,7 +354,7 @@ export default function VideoTestPage({ onSaveResult }) {
                   fontSize: "0.7rem",
                   fontWeight: 600,
                   lineHeight: 1.25,
-                  color: "#635d56",
+                  color: "#57524c",
                 }}
               >
                 (Min. {activeResObj.minReqMbps} Mbps)
