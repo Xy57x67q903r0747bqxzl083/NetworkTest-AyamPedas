@@ -30,6 +30,7 @@ import {
   streamDownloadRealtime,
   runUploadRealtime,
 } from "./services/realtimeSpeedService";
+import PaketBaruView from "./components/PaketBaruView";
 
 function getNowStamp() {
   const now = new Date();
@@ -54,6 +55,8 @@ function getConnectionGrade(res, lossPctNum) {
 }
 
 export default function App() {
+  const [bukaPaketBaru, setBukaPaketBaru] = React.useState(false);
+
   const [view, setView] = useState("home");
   const [menuOpen, setMenuOpen] = useState(false);
   const [pktModalOpen, setPktModalOpen] = useState(false);
@@ -630,6 +633,13 @@ export default function App() {
         onOpenVideoTest={() => selectTab("video")}
       />
       <ServerPickerModal open={serverModal} selectedId={server.id} onClose={() => setServerModal(false)} onSelectServer={setServer} />
-    </div>
+    
+      <div style={{ marginTop: 12 }}>
+        <PaketBaruView
+          active={bukaPaketBaru}
+          onSelect={() => setBukaPaketBaru((v) => !v)}
+        />
+      </div>
+</div>
   );
 }
