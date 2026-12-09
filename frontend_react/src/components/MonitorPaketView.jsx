@@ -11,6 +11,7 @@ const MONITOR_SCRIPTS = [
 export default function MonitorPaketView({ onSaveResult }) {
   const timerRef = useRef(null);
   const busyTickRef = useRef(false);
+  const rttListRef = useRef([]);
 
   const [scriptId, setScriptId] = useState(MONITOR_SCRIPTS[0].id);
   const [running, setRunning] = useState(false);
@@ -50,6 +51,7 @@ export default function MonitorPaketView({ onSaveResult }) {
   const startMonitor = async () => {
     if (running) return;
     clearTimer();
+    rttListRef.current = [];
 
     const activeScript =
       MONITOR_SCRIPTS.find((s) => s.id === scriptId) || MONITOR_SCRIPTS[0];
@@ -105,6 +107,7 @@ export default function MonitorPaketView({ onSaveResult }) {
       }
 
       ok += 1;
+      rttListRef.current.push(elapsedMs);
       const currentLoss = ((lost / total) * 100).toFixed(1);
       const line = `[${nowClock()}] ${activeScript.label} #${seq} ${elapsedMs}ms (Loss ${currentLoss}%)`;
 
@@ -121,6 +124,7 @@ export default function MonitorPaketView({ onSaveResult }) {
 
   const resetMonitor = () => {
     clearTimer();
+    rttListRef.current = [];
     setRunning(false);
     setTotalPackets(0);
     setActivePackets(0);
@@ -131,8 +135,14 @@ export default function MonitorPaketView({ onSaveResult }) {
 
   const handleSaveClick = () => {
     if (!canSave || typeof onSaveResult !== "function") return;
+    const now = new Date();
     const pctNum = Number(lossRate);
     const verdict = pctNum === 0 ? "Stabil" : pctNum <= 10 ? "Cukup" : "Loss Tinggi";
+    const rtts = rttListRef.current;
+    const avgMs =
+      rtts.length > 0 ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length) : 0;
+    const minMs = rtts.length > 0 ? Math.min(...rtts) : 0;
+    const maxMs = rtts.length > 0 ? Math.max(...rtts) : 0;
 
     setSaved(true);
     onSaveResult({
@@ -147,10 +157,16 @@ export default function MonitorPaketView({ onSaveResult }) {
       lostPackets,
       lossPct: pctNum,
       lossText: `${lossRate}%`,
+      avgMs,
+      minMs,
+      maxMs,
       verdict,
       status: verdict,
-      logs,
-      createdAt: new Date().toISOString(),
+      logs: [...logs],
+      checkedAt: nowClock(),
+      checkedDate: now.toLocaleDateString("id-ID"),
+      checkedDateIso: now.toISOString().slice(0, 10),
+      createdAt: now.toISOString(),
     });
   };
 
