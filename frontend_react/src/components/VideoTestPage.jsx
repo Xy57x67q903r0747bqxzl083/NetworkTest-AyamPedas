@@ -281,6 +281,8 @@ export default function VideoTestPage({ onSaveResult }) {
 
           </div>
 
+        </div>
+
         <div className="ir-card" style={{ padding: 16, marginTop: 14 }}>
           <button
             type="button"
