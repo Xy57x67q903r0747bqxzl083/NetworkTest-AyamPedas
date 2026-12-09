@@ -107,3 +107,45 @@ body {
   border: 1px solid var(--border-subtle);
   font-size: 0.92rem;
 }
+
+.nt-field {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nt-select,
+.nt-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-page);
+  color: var(--text-main);
+  font-size: 0.92rem;
+}
+
+.nt-speed-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.nt-metric-box {
+  padding: 12px;
+  border-radius: 8px;
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nt-metric-box strong {
+  font-size: 1.15rem;
+}
+
+.nt-full-span {
+  grid-column: 1 / -1;
+}
