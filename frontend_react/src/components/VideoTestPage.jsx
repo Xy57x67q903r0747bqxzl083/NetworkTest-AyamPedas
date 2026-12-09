@@ -536,16 +536,7 @@ export default function VideoTestPage({ onSaveResult }) {
                   key={r.id}
                   type="button"
                   disabled={phase === "running" || resRunner.running}
-                  onClick={() => runYouTubeResolutionAuto(r.id)}
-                  className="ir-pill-btn"
-                  style={{
-                    justifyContent: "center",
-                    flexDirection: "column",
-                    gap: 1,
-                    padding: "8px 6px",
-                    background: isSelected ? "#fff0ed" : undefined,
-                    borderColor: isSelected ? "#ff6b57" : undefined,
-                  }}
+                  onClick={() => setActiveResId(r.id)}}
                 >
                   <strong style={{ fontSize: "0.8rem" }}>{r.label}</strong>
                   <span style={{ fontSize: "0.66rem", color: "#635d56" }}>
