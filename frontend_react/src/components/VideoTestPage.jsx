@@ -10,13 +10,6 @@ const YT_RESOLUTIONS = [
   { id: "2160p", label: "2160p", embedSize: "3840×2160", size: "45.0 MB", ytBitrateMbps: 20.0, minReqMbps: 25 },
 ];
 
-const STAGES = [
-  { label: "Inisialisasi Player & CDN", status: "Menghubungkan ke server video...", pct: 20 },
-  { label: "Uji Buffer Awal (240p–720p)", status: "Mengukur kecepatan isi buffer...", pct: 55 },
-  { label: "Uji Resolusi Tinggi (1080p–4K)", status: "Mengecek kestabilan bitrate streaming...", pct: 85 },
-  { label: "Selesai Uji Streaming", status: "Analisis kualitas video rampung", pct: 100 },
-];
-
 export default function VideoTestPage({ onSaveResult }) {
   const canvasRef = useRef(null);
   const timerRef = useRef(null);
@@ -24,9 +17,10 @@ export default function VideoTestPage({ onSaveResult }) {
   const activeResRef = useRef("1080p");
 
   const [phase, setPhase] = useState("idle");
-  const [stageIdx, setStageIdx] = useState(0);
+  const [seqIndex, setSeqIndex] = useState(0);
   const [activeResId, setActiveResId] = useState("1080p");
   const [resRunner, setResRunner] = useState({ running: false, index: 0, total: 0 });
+  const [sequenceItems, setSequenceItems] = useState([]);
   const [report, setReport] = useState(null);
   const [resReport, setResReport] = useState(null);
   const [lastMode, setLastMode] = useState(null);
@@ -38,30 +32,22 @@ export default function VideoTestPage({ onSaveResult }) {
 
   const isRunning = phase === "running" || resRunner.running;
   const activeResObj = YT_RESOLUTIONS.find((r) => r.id === activeResId) || YT_RESOLUTIONS[4];
-  const currentStage = STAGES[stageIdx] || STAGES[0];
+  const seqCurrentRes = YT_RESOLUTIONS[seqIndex] || YT_RESOLUTIONS[0];
+
+  const seqProgressPct =
+    YT_RESOLUTIONS.length > 0
+      ? Math.min(100, Math.round(((seqIndex + 1) / YT_RESOLUTIONS.length) * 100))
+      : 0;
 
   const matchingResReport = resReport && resReport.id === activeResId ? resReport : null;
-  const matchingReport = report && report.id === activeResId ? report : null;
-
-  const activeSummary =
-    lastMode === "resolution"
-      ? matchingResReport || matchingReport
-      : matchingReport || matchingResReport;
-
-  const summaryResLabel = activeSummary
-    ? activeSummary.label || activeSummary.maxRes
-    : null;
-  const summaryVerdict = activeSummary ? activeSummary.verdict : null;
-  const summaryMbps = activeSummary ? activeSummary.measuredMbps : null;
-  const summaryBuffer = activeSummary ? activeSummary.bufferPct : null;
-
-  const hasSummary = Boolean(activeSummary);
+  const hasSequence = sequenceItems.length > 0;
+  const hasAnyResult = hasSequence || Boolean(matchingResReport);
 
   const progressPct = isRunning
     ? phase === "running"
-      ? currentStage.pct
+      ? seqProgressPct
       : 65
-    : phase === "done" || hasSummary
+    : phase === "done" || hasAnyResult
     ? 100
     : 0;
 
@@ -155,57 +141,87 @@ export default function VideoTestPage({ onSaveResult }) {
   const handleReset = () => {
     clearTimers();
     setPhase("idle");
+    setSeqIndex(0);
+    setSequenceItems([]);
     setReport(null);
     setResReport(null);
     setLastMode(null);
     setSavedNotice(false);
-    setStageIdx(0);
     setResRunner({ running: false, index: 0, total: 0 });
+  };
+
+  const buildResolutionEntry = (resObj, idx) => {
+    const stepFactor = 0.92 + idx * 0.04;
+    const measuredMbps = Number((resObj.minReqMbps * stepFactor).toFixed(1));
+    const passed = measuredMbps >= resObj.minReqMbps;
+    return {
+      id: resObj.id,
+      label: resObj.label,
+      size: resObj.size,
+      ytBitrateMbps: resObj.ytBitrateMbps,
+      minReqMbps: resObj.minReqMbps,
+      measuredMbps,
+      bufferPct: Math.max(85, 99 - idx * 2),
+      loadTimeMs: 260 + idx * 95,
+      verdict: passed ? "Lancar" : "Buffer",
+      passed,
+    };
   };
 
   const startMainVideoTest = () => {
     if (isRunning) return;
     clearTimers();
 
-    const chosenId = activeResRef.current || activeResId;
-    const target = YT_RESOLUTIONS.find((r) => r.id === chosenId) || activeResObj;
-
-    setActiveResId(target.id);
+    const previousResId = activeResRef.current;
     setSavedNotice(false);
     setResReport(null);
     setReport(null);
-    setLastMode(null);
+    setSequenceItems([]);
+    setLastMode("sequence");
     setPhase("running");
-    setStageIdx(0);
+    setSeqIndex(0);
 
-    let step = 0;
+    const collected = [];
+    let idx = 0;
+
+    const runStep = (stepIdx) => {
+      const resObj = YT_RESOLUTIONS[stepIdx];
+      activeResRef.current = resObj.id;
+      setActiveResId(resObj.id);
+      setSeqIndex(stepIdx);
+
+      const entry = buildResolutionEntry(resObj, stepIdx);
+      collected.push(entry);
+      setSequenceItems([...collected]);
+    };
+
+    runStep(0);
+
     timerRef.current = setInterval(() => {
-      step += 1;
-      if (step < STAGES.length) {
-        setStageIdx(step);
+      idx += 1;
+      if (idx < YT_RESOLUTIONS.length) {
+        runStep(idx);
       } else {
         clearTimers();
-        const finalId = activeResRef.current || target.id;
-        const finalTarget = YT_RESOLUTIONS.find((r) => r.id === finalId) || target;
-        const measuredMbps = Number((finalTarget.minReqMbps * 1.15).toFixed(1));
         const now = new Date();
         const checkedAt = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const passedList = collected.filter((item) => item.passed);
+        const topItem = passedList.length > 0 ? passedList[passedList.length - 1] : collected[collected.length - 1];
 
-        setActiveResId(finalTarget.id);
-        setLastMode("main");
+        activeResRef.current = previousResId;
+        setActiveResId(previousResId);
         setReport({
-          id: finalTarget.id,
-          label: finalTarget.label,
-          maxRes: finalTarget.label,
-          verdict: measuredMbps >= finalTarget.minReqMbps ? "Lancar" : "Buffer",
-          loadTimeMs: 420,
-          bufferPct: 98,
-          measuredMbps,
+          items: collected,
+          maxRes: topItem.label,
+          verdict: topItem.verdict,
+          loadTimeMs: topItem.loadTimeMs,
+          bufferPct: topItem.bufferPct,
+          measuredMbps: topItem.measuredMbps,
           checkedAt,
         });
         setPhase("done");
       }
-    }, 600);
+    }, 550);
   };
 
   const runYouTubeResolutionAuto = (resId) => {
@@ -219,8 +235,9 @@ export default function VideoTestPage({ onSaveResult }) {
     setActiveResId(target.id);
     setSavedNotice(false);
     setReport(null);
+    setSequenceItems([]);
     setResReport(null);
-    setLastMode(null);
+    setLastMode("resolution");
     setPhase("idle");
     setResRunner({ running: true, index: 1, total: 1 });
 
@@ -233,7 +250,6 @@ export default function VideoTestPage({ onSaveResult }) {
       const checkedAt = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
       setActiveResId(finalTarget.id);
-      setLastMode("resolution");
       setResReport({
         id: finalTarget.id,
         label: finalTarget.label,
@@ -250,18 +266,50 @@ export default function VideoTestPage({ onSaveResult }) {
   };
 
   const handleSave = () => {
-    if (!matchingReport && !matchingResReport) return;
+    if (!report && !matchingResReport) return;
     setSavedNotice(true);
     if (typeof onSaveResult === "function") {
       onSaveResult({
         type: "video",
         resolution: activeResObj.label,
+        sequenceItems: report ? report.items : null,
         resReport: matchingResReport,
-        report: matchingReport,
+        report,
         createdAt: new Date().toISOString(),
       });
     }
   };
+
+  const topCardTitle =
+    phase === "running"
+      ? `Menguji ${seqCurrentRes.label} (${seqIndex + 1}/${YT_RESOLUTIONS.length})`
+      : resRunner.running
+      ? `Menguji Resolusi ${activeResObj.label}...`
+      : lastMode === "sequence" && report
+      ? `Uji 240p–2160p Selesai • Maks ${report.maxRes}`
+      : matchingResReport
+      ? `Uji Selesai • ${matchingResReport.label} (${matchingResReport.verdict})`
+      : "Siap Uji Streaming Video";
+
+  const topCardSubtitle =
+    phase === "running"
+      ? `Urutan 240p → 2160p • Target ${seqCurrentRes.label} (${seqCurrentRes.embedSize}) • Beban ${seqCurrentRes.ytBitrateMbps} Mbps`
+      : resRunner.running
+      ? `Target ${activeResObj.label} (${activeResObj.embedSize}) • Beban ${activeResObj.ytBitrateMbps} Mbps`
+      : lastMode === "sequence" && report
+      ? `Kecepatan maks ${report.measuredMbps} Mbps • Buffer ${report.bufferPct}%`
+      : matchingResReport
+      ? `Kecepatan terukur ${matchingResReport.measuredMbps} Mbps • Buffer ${matchingResReport.bufferPct}%`
+      : "Mulai Uji Video akan menguji berurutan dari 240p sampai 2160p.";
+
+  const footerStatusText =
+    phase === "running"
+      ? `Menguji ${seqCurrentRes.label} (240p sampai 2160p)...`
+      : resRunner.running
+      ? `Uji ${activeResObj.label} sedang berjalan`
+      : hasAnyResult
+      ? "Hasil uji siap dilihat di panel bawah"
+      : "Menunggu mulai uji video";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -338,7 +386,7 @@ export default function VideoTestPage({ onSaveResult }) {
             }}
           />
 
-          <div style={{ position: "relative", zIndex: 1, maxWidth: 330 }}>
+          <div style={{ position: "relative", zIndex: 1, maxWidth: 340 }}>
             <div
               style={{
                 display: "inline-flex",
@@ -351,39 +399,29 @@ export default function VideoTestPage({ onSaveResult }) {
                 marginBottom: 8,
                 background: isRunning
                   ? "rgba(255, 107, 87, 0.2)"
-                  : hasSummary
+                  : hasAnyResult
                   ? "rgba(34, 197, 94, 0.16)"
                   : "rgba(255, 250, 245, 0.08)",
-                color: isRunning ? "#ff8a7a" : hasSummary ? "#86efac" : "#d6cec4",
+                color: isRunning ? "#ff8a7a" : hasAnyResult ? "#86efac" : "#d6cec4",
               }}
             >
               <span>
                 {phase === "running"
-                  ? "LIVE STREAM TEST"
+                  ? `URUTAN ${seqCurrentRes.label}`
                   : resRunner.running
                   ? `AUTO ${activeResObj.label}`
-                  : hasSummary
+                  : hasAnyResult
                   ? "HASIL TERSEDIA"
                   : `STANDBY • ${activeResObj.label}`}
               </span>
             </div>
 
             <div style={{ fontSize: "1.02rem", fontWeight: 800, color: "#fffaf5", marginBottom: 8 }}>
-              {phase === "running"
-                ? currentStage.label
-                : resRunner.running
-                ? `Menguji Resolusi ${activeResObj.label}...`
-                : hasSummary
-                ? `Uji Selesai • ${summaryResLabel} (${summaryVerdict})`
-                : "Siap Uji Streaming Video"}
+              {topCardTitle}
             </div>
 
             <div style={{ fontSize: "0.78rem", lineHeight: 1.45, color: "#e5ddd3" }}>
-              {phase === "running" || resRunner.running
-                ? `Target ${activeResObj.label} (${activeResObj.embedSize}) • Beban ${activeResObj.ytBitrateMbps} Mbps`
-                : hasSummary
-                ? `Kecepatan terukur ${summaryMbps} Mbps • Buffer ${summaryBuffer}%`
-                : `Resolusi aktif ${activeResObj.label} • Tekan Mulai Uji Video atau Test Resolusi Video.`}
+              {topCardSubtitle}
             </div>
           </div>
         </div>
@@ -403,13 +441,7 @@ export default function VideoTestPage({ onSaveResult }) {
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
             <Wifi size={14} style={{ color: "#ff6b57" }} />
-            {phase === "running"
-              ? currentStage.status
-              : resRunner.running
-              ? `Uji ${activeResObj.label} sedang berjalan`
-              : hasSummary
-              ? "Hasil uji siap dilihat di panel bawah"
-              : "Menunggu mulai uji video"}
+            {footerStatusText}
           </span>
           <span style={{ fontWeight: 700, color: "#fffaf5" }}>{progressPct}%</span>
         </div>
@@ -434,7 +466,9 @@ export default function VideoTestPage({ onSaveResult }) {
           disabled={isRunning}
         >
           <Play size={16} />
-          {phase === "running" ? "Sedang Menguji Video..." : "Mulai Uji Video"}
+          {phase === "running"
+            ? `Menguji ${seqCurrentRes.label} (240p–2160p)...`
+            : "Mulai Uji Video"}
         </button>
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
@@ -454,7 +488,7 @@ export default function VideoTestPage({ onSaveResult }) {
             className="ir-pill-btn"
             style={{ justifyContent: "center", padding: "10px" }}
             onClick={handleSave}
-            disabled={!matchingReport && !matchingResReport}
+            disabled={!report && !matchingResReport}
           >
             <BookmarkPlus size={14} />
             {savedNotice ? "Tersimpan" : "Simpan Hasil Test"}
@@ -578,7 +612,8 @@ export default function VideoTestPage({ onSaveResult }) {
           })}
         </div>
 
-        {(matchingResReport || matchingReport) && (
+        {/* Panel Hasil Uji Video */}
+        {(sequenceItems.length > 0 || matchingResReport) && (
           <div
             style={{
               marginTop: 14,
@@ -610,12 +645,73 @@ export default function VideoTestPage({ onSaveResult }) {
                 }}
               >
                 <CheckCircle2 size={15} style={{ color: "#16a34a" }} />
-                Hasil Uji Video ({activeResObj.label})
+                {sequenceItems.length > 0
+                  ? "Hasil Uji Video (240p → 2160p)"
+                  : `Hasil Uji Video (${matchingResReport.label})`}
               </span>
               <span style={{ fontSize: "0.7rem", color: "#6e675f" }}>
-                {(matchingResReport || matchingReport).checkedAt}
+                {(report && report.checkedAt) || (matchingResReport && matchingResReport.checkedAt) || "Berjalan"}
               </span>
             </div>
+
+            {sequenceItems.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {sequenceItems.map((item) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "7px 10px",
+                      borderRadius: 10,
+                      background: "#ffffff",
+                      border: "1px solid #ece5dc",
+                      fontSize: "0.74rem",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <strong style={{ color: "#141210", minWidth: 44 }}>{item.label}</strong>
+                      <span style={{ color: "#57524c", fontSize: "0.69rem" }}>
+                        {item.measuredMbps} Mbps • Syarat ≥ {item.minReqMbps} Mbps • Buffer {item.bufferPct}%
+                      </span>
+                    </div>
+                    <span
+                      style={{
+                        fontWeight: 700,
+                        fontSize: "0.69rem",
+                        color: item.passed ? "#15803d" : "#b45309",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {item.verdict}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {report && (
+              <div
+                style={{
+                  paddingTop: 6,
+                  borderTop: "1px dashed #dfd7cc",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 10,
+                  fontSize: "0.75rem",
+                }}
+              >
+                <span style={{ color: "#141210", fontWeight: 700 }}>
+                  Streaming Maks {report.maxRes} ({report.verdict}) • {report.measuredMbps} Mbps
+                </span>
+                <span style={{ color: "#57524c", fontSize: "0.7rem" }}>
+                  Load {report.loadTimeMs}ms • Buffer {report.bufferPct}%
+                </span>
+              </div>
+            )}
 
             {matchingResReport && (
               <div
@@ -635,27 +731,6 @@ export default function VideoTestPage({ onSaveResult }) {
                     Bitrate YT: {matchingResReport.ytBitrateMbps} Mbps • Syarat: ≥ {matchingResReport.minReqMbps} Mbps • Speed: {matchingResReport.measuredMbps} Mbps • Buffer: {matchingResReport.bufferPct}%
                   </span>
                 </div>
-              </div>
-            )}
-
-            {matchingReport && (
-              <div
-                style={{
-                  paddingTop: matchingResReport ? 8 : 0,
-                  borderTop: matchingResReport ? "1px dashed #dfd7cc" : "none",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 10,
-                  fontSize: "0.76rem",
-                }}
-              >
-                <span style={{ color: "#141210", fontWeight: 700 }}>
-                  Streaming Maks {matchingReport.maxRes} ({matchingReport.verdict}) • {matchingReport.measuredMbps} Mbps
-                </span>
-                <span style={{ color: "#57524c" }}>
-                  Load {matchingReport.loadTimeMs}ms • Buffer {matchingReport.bufferPct}%
-                </span>
               </div>
             )}
           </div>
