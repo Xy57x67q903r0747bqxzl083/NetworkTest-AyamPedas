@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import "./styles/dashboard.css";
-import { SERVER_PROFILES, PYTHON_SCRIPTS, evaluateRfSignal } from "./data/diagnosticsData";
+import {
+  SERVER_PROFILES,
+  PYTHON_SCRIPTS,
+  evaluateRfSignal,
+  evaluateServiceExperience,
+} from "./data/diagnosticsData";
 import {
   measurePingJitterLive,
   streamDownloadRealtime,
@@ -122,8 +127,8 @@ export default function App() {
   const [activeView, setActiveView] = useState("home");
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  // Kombinasi opsi: Server/Endpoint Kustom, Burst 10MB, Hanya Unduh (-noup ala fast), Multi-Stream (ala OpenSpeedTest)
   const [profileId, setProfileId] = useState(SERVER_PROFILES[0].id);
+  const [networkTag, setNetworkTag] = useState("WiFi / FWA");
   const [customDownUrl, setCustomDownUrl] = useState("");
   const [burstMode, setBurstMode] = useState(false);
   const [skipUpload, setSkipUpload] = useState(false);
@@ -136,7 +141,6 @@ export default function App() {
   const [speedResult, setSpeedResult] = useState(null);
   const [savedNotice, setSavedNotice] = useState("");
 
-  // Log terstruktur ala Lifailon/Ookla-SpeedTest-API
   const [apiLogs, setApiLogs] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem("nt_api_structured_logs_v1") || "[]");
@@ -146,11 +150,9 @@ export default function App() {
   });
   const [logCopied, setLogCopied] = useState(false);
 
-  // Tab 2: Konsol endpoint
   const [probeRunning, setProbeRunning] = useState(false);
   const [probeRows, setProbeRows] = useState([]);
 
-  // Tab 4: QR & RF
   const [ssidInput, setSsidInput] = useState("");
   const [passInput, setPassInput] = useState("");
   const [qrUrl, setQrUrl] = useState("");
@@ -158,7 +160,6 @@ export default function App() {
   const [rsrq, setRsrq] = useState(-11);
   const [sinr, setSinr] = useState(14);
 
-  // Tab 5: Monitor paket
   const [scriptId, setScriptId] = useState(PYTHON_SCRIPTS[0].id);
   const [pktRunning, setPktRunning] = useState(false);
   const [pktStats, setPktStats] = useState({ total: 0, ok: 0, loss: 0 });
@@ -236,13 +237,14 @@ export default function App() {
     setSavedNotice("Mode beban diubah. Tekan Mulai Uji Kecepatan untuk menguji ulang.");
   };
 
-  const handleStartTest = async () => {
+  const executeSpeedRun = async ({ forceOnlyDownload = false } = {}) => {
+    const onlyDl = forceOnlyDownload || skipUpload;
     setRunning(true);
     resetSpeedState();
-    setStageLabel("Mengukur Ping & Jitter...");
+    setStageLabel(onlyDl ? "FAST Mode: Cek Ping & Unduh..." : "Mengukur Ping & Jitter...");
 
     try {
-      const pj = await measurePingJitterLive(currentProfile.pingUrl, burstMode ? 5 : 3);
+      const pj = await measurePingJitterLive(currentProfile.pingUrl, onlyDl ? 2 : burstMode ? 5 : 3);
 
       setStageLabel(
         burstMode
@@ -261,7 +263,7 @@ export default function App() {
       });
 
       let ul = null;
-      if (!skipUpload) {
+      if (!onlyDl) {
         setStageLabel(burstMode ? "Unggah Burst 4 MB..." : "Unggah Real-Time 1 MB...");
         const upBytes = burstMode ? 4_000_000 : 1_000_000;
         ul = await runUploadRealtime({
@@ -276,12 +278,13 @@ export default function App() {
 
       const finalData = {
         server: customDownUrl.trim() ? "Custom Endpoint" : currentProfile.name,
+        networkTag,
         downloadMbps: dl,
         uploadMbps: ul,
         pingMs: pj.pingMs,
         jitterMs: pj.jitterMs,
         streams: streamCount,
-        skipUpload,
+        skipUpload: onlyDl,
         checkedAt: new Date().toLocaleTimeString("id-ID", { hour12: false }),
       };
 
@@ -312,10 +315,10 @@ export default function App() {
   };
 
   const handleCopyStructuredLogs = async () => {
-    const csvHeader = "Time,Server,Download_Mbps,Upload_Mbps,Ping_ms,Jitter_ms,Streams";
+    const csvHeader = "Time,Network,Server,Download_Mbps,Upload_Mbps,Ping_ms,Jitter_ms,Streams";
     const rows = apiLogs.map(
       (r) =>
-        `${r.checkedAt},"${r.server}",${r.downloadMbps},${r.uploadMbps ?? "SKIP"},${r.pingMs},${r.jitterMs},${r.streams}`
+        `${r.checkedAt},"${r.networkTag || "-"}","${r.server}",${r.downloadMbps},${r.uploadMbps ?? "SKIP"},${r.pingMs},${r.jitterMs},${r.streams}`
     );
     try {
       await navigator.clipboard.writeText([csvHeader, ...rows].join("\n"));
@@ -343,6 +346,15 @@ export default function App() {
     setProbeRows(list);
     setProbeRunning(false);
   };
+
+  const serviceEval = speedResult
+    ? evaluateServiceExperience({
+        downloadMbps: speedResult.downloadMbps,
+        uploadMbps: speedResult.uploadMbps ?? speedResult.downloadMbps * 0.4,
+        pingMs: speedResult.pingMs,
+        jitterMs: speedResult.jitterMs,
+      })
+    : null;
 
   const rfEval = evaluateRfSignal(Number(rsrp), Number(rsrq), Number(sinr));
   const lossPct = pktStats.total > 0 ? ((pktStats.loss / pktStats.total) * 100).toFixed(1) : "0.0";
@@ -403,8 +415,18 @@ export default function App() {
             <div className="nt-selector-item">
               <div className="nt-icon-circle nt-icon-dark">🌐</div>
               <div>
-                <div className="nt-selector-label">Lokasi</div>
-                <div className="nt-loc-val">Indonesia</div>
+                <div className="nt-selector-label">Jalur / Lokasi</div>
+                <select
+                  className="nt-select-clean"
+                  value={networkTag}
+                  onChange={(e) => setNetworkTag(e.target.value)}
+                  disabled={running}
+                >
+                  <option value="WiFi / FWA">Indonesia • WiFi/FWA</option>
+                  <option value="XL Satu">Indonesia • XL Satu</option>
+                  <option value="Seluler 4G/5G">Indonesia • Seluler</option>
+                  <option value="LAN / Router">Indonesia • LAN/CPE</option>
+                </select>
               </div>
             </div>
           </div>
@@ -473,14 +495,27 @@ export default function App() {
           <button
             type="button"
             className="nt-btn-coral"
-            onClick={handleStartTest}
+            onClick={() => executeSpeedRun({ forceOnlyDownload: false })}
             disabled={running}
           >
             {running ? stageLabel || "Sedang Menguji..." : "Mulai Uji Kecepatan"}
           </button>
 
-          <div className="nt-save-wrap">
-            <button type="button" className="nt-btn-save" onClick={handleSaveResult}>
+          <div className="nt-fast-row">
+            <button
+              type="button"
+              className="nt-btn-fast"
+              onClick={() => executeSpeedRun({ forceOnlyDownload: true })}
+              disabled={running}
+            >
+              ⚡ Uji Unduh Instan (FAST)
+            </button>
+            <button
+              type="button"
+              className="nt-btn-fast"
+              style={{ flex: "0 0 auto" }}
+              onClick={handleSaveResult}
+            >
               Simpan
             </button>
           </div>
@@ -488,26 +523,49 @@ export default function App() {
           {savedNotice && <p className="nt-panel-desc">{savedNotice}</p>}
 
           {!running && speedResult && (
-            <div className="nt-stats-grid">
-              <div className="nt-stat-box">
-                <div className="nt-stat-label">Download</div>
-                <div className="nt-stat-num">{speedResult.downloadMbps} Mbps</div>
-              </div>
-              <div className="nt-stat-box">
-                <div className="nt-stat-label">Upload</div>
-                <div className="nt-stat-num">
-                  {speedResult.uploadMbps !== null ? `${speedResult.uploadMbps} Mbps` : "Dilewati"}
+            <>
+              <div className="nt-stats-grid">
+                <div className="nt-stat-box">
+                  <div className="nt-stat-label">Download</div>
+                  <div className="nt-stat-num">{speedResult.downloadMbps} Mbps</div>
+                </div>
+                <div className="nt-stat-box">
+                  <div className="nt-stat-label">Upload</div>
+                  <div className="nt-stat-num">
+                    {speedResult.uploadMbps !== null ? `${speedResult.uploadMbps} Mbps` : "Dilewati"}
+                  </div>
+                </div>
+                <div className="nt-stat-box">
+                  <div className="nt-stat-label">Ping</div>
+                  <div className="nt-stat-num">{speedResult.pingMs} ms</div>
+                </div>
+                <div className="nt-stat-box">
+                  <div className="nt-stat-label">Jitter</div>
+                  <div className="nt-stat-num">{speedResult.jitterMs} ms</div>
                 </div>
               </div>
-              <div className="nt-stat-box">
-                <div className="nt-stat-label">Ping</div>
-                <div className="nt-stat-num">{speedResult.pingMs} ms</div>
-              </div>
-              <div className="nt-stat-box">
-                <div className="nt-stat-label">Jitter</div>
-                <div className="nt-stat-num">{speedResult.jitterMs} ms</div>
-              </div>
-            </div>
+
+              {serviceEval && (
+                <div className="nt-service-grid">
+                  <div className="nt-service-pill">
+                    <div className="nt-service-k">Browsing Web</div>
+                    <div className="nt-service-v">{serviceEval.browsing}</div>
+                  </div>
+                  <div className="nt-service-pill">
+                    <div className="nt-service-k">Video Streaming</div>
+                    <div className="nt-service-v">{serviceEval.streaming}</div>
+                  </div>
+                  <div className="nt-service-pill">
+                    <div className="nt-service-k">Game / Real-Time</div>
+                    <div className="nt-service-v">{serviceEval.gaming}</div>
+                  </div>
+                  <div className="nt-service-pill">
+                    <div className="nt-service-k">Kapasitas Unggah</div>
+                    <div className="nt-service-v">{serviceEval.uploadScore}</div>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </section>
       )}
@@ -552,7 +610,8 @@ export default function App() {
             ) : (
               apiLogs.map((item) => (
                 <div key={item.id} className="nt-log-entry">
-                  [{item.checkedAt}] {item.server} ({item.streams}x) | ↓{item.downloadMbps} Mbps | ↑
+                  [{item.checkedAt}] {item.networkTag || "Link"} • {item.server} ({item.streams}x) | ↓
+                  {item.downloadMbps} Mbps | ↑
                   {item.uploadMbps !== null ? `${item.uploadMbps} Mbps` : "SKIP"} | Ping {item.pingMs}ms | Jitter{" "}
                   {item.jitterMs}ms
                 </div>

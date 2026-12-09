@@ -266,3 +266,17 @@ export function evaluateRfSignal(rsrp, rsrq, sinr) {
     advice: "RSRP/SINR rendah berisiko packet loss. Pindahkan router lebih tinggi/dekat jendela atau lakukan cell locking.",
   };
 }
+
+export function evaluateServiceExperience({ downloadMbps = 0, uploadMbps = 0, pingMs = 999, jitterMs = 999 }) {
+  const dl = Number(downloadMbps) || 0;
+  const ul = Number(uploadMbps) || 0;
+  const ping = Number(pingMs) || 999;
+  const jitter = Number(jitterMs) || 999;
+
+  const browsing = dl >= 10 && ping <= 120 ? "Sangat Lancar" : dl >= 3 ? "Cukup" : "Lambat";
+  const streaming = dl >= 25 && jitter <= 45 ? "4K / HD Lancar" : dl >= 8 ? "HD 1080p Lancar" : "SD / Buffering";
+  const gaming = ping <= 45 && jitter <= 15 && dl >= 15 ? "Responsif" : ping <= 90 && jitter <= 30 ? "Stabil" : "Rawan Lag";
+  const uploadScore = ul >= 20 ? "Tinggi" : ul >= 5 ? "Standar" : "Terbatas";
+
+  return { browsing, streaming, gaming, uploadScore };
+}

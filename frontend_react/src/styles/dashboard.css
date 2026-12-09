@@ -463,3 +463,53 @@ body {
 .nt-log-entry:last-child {
   border-bottom: none;
 }
+
+.nt-service-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.nt-service-pill {
+  background-color: #fcfaf7;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  padding: 10px;
+  text-align: left;
+}
+
+.nt-service-k {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.nt-service-v {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--text-dark);
+  margin-top: 2px;
+}
+
+.nt-fast-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.nt-btn-fast {
+  flex: 1;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background-color: var(--bg-pill);
+  color: var(--text-dark);
+  font-size: 0.86rem;
+  font-weight: 700;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.nt-btn-fast:hover:not(:disabled) {
+  background-color: #e4dcd1;
+}
