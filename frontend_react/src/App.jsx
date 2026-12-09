@@ -130,8 +130,6 @@ export default function App() {
   const [profileId, setProfileId] = useState(SERVER_PROFILES[0].id);
   const [networkTag, setNetworkTag] = useState("WiFi / FWA");
   const [customDownUrl, setCustomDownUrl] = useState("");
-  const [burstMode, setBurstMode] = useState(false);
-  const [skipUpload, setSkipUpload] = useState(false);
   const [streamCount, setStreamCount] = useState(2);
 
   const [running, setRunning] = useState(false);
@@ -231,27 +229,16 @@ export default function App() {
     setSavedNotice("");
   };
 
-  const handleToggleBurst = (checked) => {
-    setBurstMode(checked);
-    resetSpeedState();
-    setSavedNotice("Mode beban diubah. Tekan Mulai Uji Kecepatan untuk menguji ulang.");
-  };
-
   const executeSpeedRun = async ({ forceOnlyDownload = false } = {}) => {
-    const onlyDl = forceOnlyDownload || skipUpload;
     setRunning(true);
     resetSpeedState();
-    setStageLabel(onlyDl ? "FAST Mode: Cek Ping & Unduh..." : "Mengukur Ping & Jitter...");
+    setStageLabel(forceOnlyDownload ? "FAST Mode: Cek Ping & Unduh..." : "Mengukur Ping & Jitter...");
 
     try {
-      const pj = await measurePingJitterLive(currentProfile.pingUrl, onlyDl ? 2 : burstMode ? 5 : 3);
+      const pj = await measurePingJitterLive(currentProfile.pingUrl, forceOnlyDownload ? 2 : 3);
 
-      setStageLabel(
-        burstMode
-          ? `Unduh Burst 10 MB (${streamCount}x stream)...`
-          : `Unduh Real-Time (${streamCount}x stream)...`
-      );
-      const downBytes = burstMode ? 10_000_000 : 3_000_000;
+      setStageLabel(`Unduh Real-Time (${streamCount}x stream)...`);
+      const downBytes = forceOnlyDownload ? 2_500_000 : 4_000_000;
       const dl = await streamDownloadRealtime({
         downUrl: effectiveDownUrl,
         bytesSize: downBytes,
@@ -263,9 +250,9 @@ export default function App() {
       });
 
       let ul = null;
-      if (!onlyDl) {
-        setStageLabel(burstMode ? "Unggah Burst 4 MB..." : "Unggah Real-Time 1 MB...");
-        const upBytes = burstMode ? 4_000_000 : 1_000_000;
+      if (!forceOnlyDownload) {
+        setStageLabel("Unggah Real-Time...");
+        const upBytes = 1_500_000;
         ul = await runUploadRealtime({
           upUrl: currentProfile.upUrl,
           bytesSize: upBytes,
@@ -284,7 +271,7 @@ export default function App() {
         pingMs: pj.pingMs,
         jitterMs: pj.jitterMs,
         streams: streamCount,
-        skipUpload: onlyDl,
+        skipUpload: forceOnlyDownload,
         checkedAt: new Date().toLocaleTimeString("id-ID", { hour12: false }),
       };
 
@@ -431,31 +418,6 @@ export default function App() {
             </div>
           </div>
 
-          <div className="nt-opt-stack">
-            <label className="nt-burst-row" style={{ marginTop: 0 }}>
-              <input
-                type="checkbox"
-                checked={burstMode}
-                onChange={(e) => handleToggleBurst(e.target.checked)}
-                disabled={running}
-              />
-              <span>Mode Uji Beban Besar (10 MB)</span>
-            </label>
-
-            <label className="nt-burst-row" style={{ marginTop: 0 }}>
-              <input
-                type="checkbox"
-                checked={skipUpload}
-                onChange={(e) => {
-                  setSkipUpload(e.target.checked);
-                  resetSpeedState();
-                }}
-                disabled={running}
-              />
-              <span>Hanya Unduh (-noup • Cepat)</span>
-            </label>
-          </div>
-
           <div className="nt-mini-row">
             <select
               className="nt-select-light"
@@ -488,7 +450,7 @@ export default function App() {
 
           <CreamSpeedGauge
             valueMbps={running ? liveMbps : speedResult ? speedResult.downloadMbps : 0}
-            maxScale={burstMode ? 200 : 100}
+            maxScale={100}
             points={sparkPoints}
           />
 
