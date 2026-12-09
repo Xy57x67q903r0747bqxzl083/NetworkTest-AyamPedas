@@ -269,20 +269,37 @@ export default function VideoTestPage({ onSaveResult }) {
     }, 650);
   };
 
-  const buildHistoryPayload = (item, indexOffset = 0, fullItems = []) => {
-    const resLabel = item.label || item.maxRes || activeResObj.label;
-    const verdictText = item.verdict || "Lancar";
-    const speedVal = Number(item.measuredMbps ?? item.estMbps ?? 0);
-    const loadVal = Number(item.loadTimeMs ?? 420);
-    const bufVal = Number(item.bufferPct ?? 97);
-    const ts = new Date(Date.now() + indexOffset).toISOString();
+  const handleSave = () => {
+    if (!report && !matchingResReport) return;
+    if (typeof onSaveResult !== "function") return;
 
-    return {
+    setSavedNotice(true);
+
+    const seqList = report && Array.isArray(report.items) ? report.items : [];
+    const isSequenceRun = seqList.length > 0;
+    const primary = matchingResReport || report;
+
+    const maxResLabel = isSequenceRun
+      ? "240p–2160p"
+      : (primary && (primary.label || primary.maxRes)) || activeResObj.label;
+
+    const rangeSummary = isSequenceRun
+      ? seqList.map((it) => `${it.label}: ${it.measuredMbps} Mbps (${it.verdict})`).join(" • ")
+      : `${maxResLabel}: ${primary.measuredMbps} Mbps (${primary.verdict})`;
+
+    const verdictText = (primary && primary.verdict) || "Lancar";
+    const speedVal = Number((primary && (primary.measuredMbps ?? primary.estMbps)) || 0);
+    const loadVal = Number((primary && primary.loadTimeMs) || 420);
+    const bufVal = Number((primary && primary.bufferPct) || 97);
+
+    // Simpan tepat 1 item cek ke History yang berisi seluruh hasil 240p–2160p
+    onSaveResult({
       type: "video",
-      maxRes: resLabel,
-      maxResolution: resLabel,
-      resolution: resLabel,
-      profile: resLabel,
+      maxRes: maxResLabel,
+      maxResolution: maxResLabel,
+      resolution: maxResLabel,
+      profile: isSequenceRun ? "240p–2160p" : maxResLabel,
+      rangeSummary,
       verdict: verdictText,
       status: verdictText,
       estMbps: speedVal,
@@ -294,34 +311,12 @@ export default function VideoTestPage({ onSaveResult }) {
       bufferPct: bufVal,
       bufferingPct: bufVal,
       buffer: `${bufVal}%`,
-      items: fullItems,
-      sequenceItems: fullItems,
-      createdAt: ts,
-    };
-  };
-
-  const handleSave = () => {
-    if (!report && !matchingResReport) return;
-    if (typeof onSaveResult !== "function") return;
-
-    setSavedNotice(true);
-
-    if (report && Array.isArray(report.items) && report.items.length > 0) {
-      // Simpan setiap resolusi dari 240p sampai 2160p ke History agar tidak hanya 2160p saja
-      report.items.forEach((item, idx) => {
-        onSaveResult(buildHistoryPayload(item, idx, report.items));
-      });
-      return;
-    }
-
-    if (matchingResReport) {
-      onSaveResult(buildHistoryPayload(matchingResReport, 0, [matchingResReport]));
-      return;
-    }
-
-    if (report) {
-      onSaveResult(buildHistoryPayload(report, 0, []));
-    }
+      items: isSequenceRun ? seqList : matchingResReport ? [matchingResReport] : [],
+      sequenceItems: isSequenceRun ? seqList : [],
+      resReport: matchingResReport,
+      report: report,
+      createdAt: new Date().toISOString(),
+    });
   };
 
   const topCardTitle =
