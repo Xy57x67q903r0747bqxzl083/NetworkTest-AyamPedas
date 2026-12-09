@@ -1,284 +1,510 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import QRCode from "qrcode";
 import "./styles/dashboard.css";
-import { SERVER_PROFILES } from "./data/diagnosticsData";
+import { SERVER_PROFILES, PYTHON_SCRIPTS, evaluateRfSignal } from "./data/diagnosticsData";
 import { runFullSpeedBenchmark } from "./services/speedService";
 import { useLatencyCheck } from "./hooks/useLatencyCheck";
-import DeviceInfoCard from "./components/DeviceInfoCard";
-import ContinuousPingCard from "./components/ContinuousPingCard";
-import EndpointAndReportCard from "./components/EndpointAndReportCard";
-import LatencyHistoryCard from "./components/LatencyHistoryCard";
-import PythonMonitorCard from "./components/PythonMonitorCard";
-import ConnectionQrCard from "./components/ConnectionQrCard";
-import RfSignalCard from "./components/RfSignalCard";
-import ArchitectureInspectorCard from "./components/ArchitectureInspectorCard";
+
+function SpeedGauge({ valueMbps = 0, maxScale = 100 }) {
+  const clamped = Math.max(0, Math.min(maxScale, Number(valueMbps) || 0));
+  const ratio = clamped / maxScale;
+  // Sudut dari -180 deg (kiri) ke 0 deg (kanan)
+  const angleDeg = -180 + ratio * 180;
+  const rad = (angleDeg * Math.PI) / 180;
+  const cx = 170;
+  const cy = 148;
+  const r = 108;
+  const nx = cx + (r - 18) * Math.cos(rad);
+  const ny = cy + (r - 18) * Math.sin(rad);
+
+  return (
+    <div className="nt-gauge-wrap">
+      <svg viewBox="0 0 340 175" className="nt-gauge-svg" aria-label="Meteran Kecepatan">
+        <path
+          d="M 62 148 A 108 108 0 0 1 278 148"
+          fill="none"
+          stroke="#ece6de"
+          strokeWidth="12"
+          strokeLinecap="round"
+        />
+        <text x="58" y="166" fontSize="11" fontWeight="700" fill="#3a3632" textAnchor="middle">
+          0
+        </text>
+        <text x="96" y="88" fontSize="11" fontWeight="700" fill="#3a3632" textAnchor="middle">
+          25
+        </text>
+        <text x="170" y="66" fontSize="11" fontWeight="700" fill="#3a3632" textAnchor="middle">
+          50
+        </text>
+        <text x="244" y="88" fontSize="11" fontWeight="700" fill="#3a3632" textAnchor="middle">
+          75
+        </text>
+        <text x="282" y="166" fontSize="11" fontWeight="700" fill="#3a3632" textAnchor="middle">
+          100
+        </text>
+
+        <text
+          x={cx}
+          y="120"
+          fontSize="24"
+          fontWeight="800"
+          fill="#1f1d1b"
+          textAnchor="middle"
+        >
+          {clamped} Mbps
+        </text>
+
+        <line
+          x1={cx}
+          y1={cy}
+          x2={nx}
+          y2={ny}
+          stroke="#1f1d1b"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+        />
+        <circle cx={cx} cy={cy} r="9" fill="#ff6b57" stroke="#1f1d1b" strokeWidth="2.5" />
+      </svg>
+      <div className="nt-gauge-caption">Kecepatan terukur langsung</div>
+    </div>
+  );
+}
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState("all");
+  const [clockText, setClockText] = useState(() =>
+    new Date().toLocaleTimeString("id-ID", { hour12: false }) + " WIB"
+  );
+  const [activeView, setActiveView] = useState("home");
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
 
   const [profileId, setProfileId] = useState(SERVER_PROFILES[0].id);
   const [burstMode, setBurstMode] = useState(false);
-  const [speedLoading, setSpeedLoading] = useState(false);
-  const [speedStage, setSpeedStage] = useState("");
-  const [speedData, setSpeedData] = useState(null);
-  const [speedError, setSpeedError] = useState(null);
-  const [pingStats, setPingStats] = useState(null);
+  const [running, setRunning] = useState(false);
+  const [stageLabel, setStageLabel] = useState("");
+  const [speedResult, setSpeedResult] = useState(null);
+  const [savedNotice, setSavedNotice] = useState("");
 
-  const { loading: pingLoading, latencyData, history, runCheck, clearHistory } = useLatencyCheck();
+  // Monitor paket
+  const [scriptId, setScriptId] = useState(PYTHON_SCRIPTS[0].id);
+  const [pktRunning, setPktRunning] = useState(false);
+  const [pktStats, setPktStats] = useState({ total: 0, ok: 0, loss: 0 });
+  const [pktLogs, setPktLogs] = useState([]);
+
+  // QR WiFi (isi SSID/password manual atau tempel payload WIFI:...)
+  const [ssidInput, setSsidInput] = useState("");
+  const [passInput, setPassInput] = useState("");
+  const [qrUrl, setQrUrl] = useState("");
+
+  // Evaluator RF
+  const [rsrp, setRsrp] = useState(-88);
+  const [rsrq, setRsrq] = useState(-11);
+  const [sinr, setSinr] = useState(14);
+
+  const { runCheck } = useLatencyCheck();
 
   useEffect(() => {
-    const handleOn = () => setIsOnline(true);
-    const handleOff = () => setIsOnline(false);
-    window.addEventListener("online", handleOn);
-    window.addEventListener("offline", handleOff);
-    return () => {
-      window.removeEventListener("online", handleOn);
-      window.removeEventListener("offline", handleOff);
-    };
+    const t = setInterval(() => {
+      setClockText(new Date().toLocaleTimeString("id-ID", { hour12: false }) + " WIB");
+    }, 1000);
+    return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (!pktRunning) return undefined;
+    const selected = PYTHON_SCRIPTS.find((s) => s.id === scriptId) || PYTHON_SCRIPTS[0];
+    const id = setInterval(async () => {
+      const t0 = performance.now();
+      let ok = true;
+      try {
+        await fetch(`https://1.1.1.1/cdn-cgi/trace?_=${Date.now()}`, {
+          mode: "no-cors",
+          cache: "no-store",
+        });
+      } catch {
+        ok = false;
+      }
+      const rtt = Math.round(performance.now() - t0);
+      setPktStats((prev) => {
+        const total = prev.total + 1;
+        const okCount = ok ? prev.ok + 1 : prev.ok;
+        const lossCount = ok ? prev.loss : prev.loss + 1;
+        const lossPct = ((lossCount / total) * 100).toFixed(1);
+        setPktLogs((old) => [
+          `[${new Date().toLocaleTimeString("id-ID")}] ${selected.title} #${total} ${ok ? `${rtt}ms` : "DROP"} (${lossPct}%)`,
+          ...old,
+        ].slice(0, 10));
+        return { total, ok: okCount, loss: lossCount };
+      });
+    }, selected.intervalMs);
+    return () => clearInterval(id);
+  }, [pktRunning, scriptId]);
+
+  const wifiPayload = useMemo(() => {
+    if (!ssidInput.trim()) return `http://${window.location.host || "localhost:5173"}`;
+    const cleanSsid = ssidInput.replace(/([\\;,:"])/g, "\\$1");
+    const cleanPass = passInput.replace(/([\\;,:"])/g, "\\$1");
+    return `WIFI:T:WPA;S:${cleanSsid};P:${cleanPass};H:false;;`;
+  }, [ssidInput, passInput]);
+
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(wifiPayload, { width: 180, margin: 2 })
+      .then((url) => active && setQrUrl(url))
+      .catch(() => active && setQrUrl(""));
+    return () => {
+      active = false;
+    };
+  }, [wifiPayload]);
 
   const currentProfile = SERVER_PROFILES.find((p) => p.id === profileId) || SERVER_PROFILES[0];
 
-  const handleSpeedRun = async () => {
-    setSpeedLoading(true);
-    setSpeedError(null);
+  const handleStartTest = async () => {
+    setRunning(true);
+    setSavedNotice("");
     try {
       const res = await runFullSpeedBenchmark({
         pingUrl: currentProfile.pingUrl,
         downUrl: currentProfile.downUrl,
         upUrl: currentProfile.upUrl,
         burstMode,
-        onStage: setSpeedStage,
+        onStage: setStageLabel,
       });
-      setSpeedData(res);
-    } catch (err) {
-      setSpeedError(err.message || "Gagal menyelesaikan benchmark jaringan");
+      setSpeedResult(res);
+      await runCheck(currentProfile.pingUrl, currentProfile.name);
     } finally {
-      setSpeedLoading(false);
-      setSpeedStage("");
+      setRunning(false);
+      setStageLabel("");
     }
   };
 
-  const selectSection = (tab) => {
-    setActiveTab(tab);
+  const handleSaveResult = () => {
+    if (!speedResult) {
+      setSavedNotice("Jalankan uji kecepatan dulu sebelum menyimpan.");
+      return;
+    }
+    try {
+      const prev = JSON.parse(localStorage.getItem("nt_saved_speed_v1") || "[]");
+      localStorage.setItem(
+        "nt_saved_speed_v1",
+        JSON.stringify([{ id: Date.now(), ...speedResult }, ...prev].slice(0, 20))
+      );
+      setSavedNotice("Hasil tersimpan di penyimpanan lokal browser.");
+    } catch {
+      setSavedNotice("Gagal menyimpan ke storage.");
+    }
+  };
+
+  const rfEval = evaluateRfSignal(Number(rsrp), Number(rsrq), Number(sinr));
+  const lossPct = pktStats.total > 0 ? ((pktStats.loss / pktStats.total) * 100).toFixed(1) : "0.0";
+
+  const goTab = (tab) => {
+    setActiveView(tab);
     setDrawerOpen(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   return (
-    <>
-      <header className="nt-topbar">
-        <div className="nt-topbar-inner">
-          <h1 className="nt-brand">NetworkTest-AyamPedas</h1>
-          <span className="nt-status-pill">
-            <span className={`nt-dot ${isOnline ? "" : "offline"}`} />
-            {isOnline ? "Online" : "Offline"}
-          </span>
+    <div className="nt-shell">
+      <header className="nt-header-top">
+        <div className="nt-brand-wrap">
+          <span className="nt-coral-dot" />
+          <h1 className="nt-brand-title">networktest-ayampedas</h1>
+        </div>
+        <div className="nt-header-meta">
+          <span className="nt-clock">{clockText}</span>
+          <span className="nt-ready-pill">{running ? "Menguji" : "Siap"}</span>
         </div>
       </header>
+      <div className="nt-header-sub">UJI Kecepatan • Download, Upload, PIng &amp; Jitter</div>
 
-      <main className="nt-container">
-        <div className={activeTab === "all" ? "nt-dashboard-grid" : "nt-single-col"}>
-          {(activeTab === "all" || activeTab === "speed") && (
-            <section className="nt-card">
-              <div className="nt-row-between">
-                <h2>Speed Test &amp; Profil Server</h2>
-                <span className="nt-badge">{burstMode ? "Burst 10 MB" : "Standar 2 MB"}</span>
-              </div>
-              <p className="nt-subtitle">
-                Pilih edge server dan mode beban uji untuk mengukur Ping, Jitter, Download, &amp; Upload.
-              </p>
+      {/* Kartu utama seperti pada gambar */}
+      {(activeView === "home" || activeView === "speed") && (
+        <section className="nt-panel">
+          <div className="nt-panel-head">
+            <h2 className="nt-panel-title">Uji Kecepatan</h2>
+            <span className="nt-chip-soft">{running ? stageLabel || "Berjalan" : "Siap Diuji"}</span>
+          </div>
 
-              <div className="nt-field nt-mt-12">
-                <label className="nt-subtitle" htmlFor="server-profile">Profil Server Uji</label>
+          <p className="nt-panel-desc">
+            Tekan Mulai Uji Kecepatan untuk mengukir Download, Upload, Ping, Jitter, dan stabilitas koneksi.
+          </p>
+
+          <div className="nt-selector-box">
+            <div className="nt-selector-item">
+              <div className="nt-icon-circle">⚡</div>
+              <div>
+                <div className="nt-selector-label">Server Uji</div>
                 <select
-                  id="server-profile"
-                  className="nt-select"
+                  className="nt-select-clean"
                   value={profileId}
                   onChange={(e) => setProfileId(e.target.value)}
                 >
-                  {SERVER_PROFILES.map((srv) => (
-                    <option key={srv.id} value={srv.id}>
-                      {srv.name} — {srv.region}
+                  {SERVER_PROFILES.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name.split(" ")[0]}
                     </option>
                   ))}
                 </select>
               </div>
+            </div>
 
-              <label className="nt-toggle-row">
-                <div>
-                  <strong>Mode Beban Besar (Burst 10 MB)</strong>
-                  <div className="nt-subtitle">Uji stabilitas throughput berkelanjutan untuk FWA / Fiber.</div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={burstMode}
-                  onChange={(e) => setBurstMode(e.target.checked)}
-                />
-              </label>
-
-              <div className="nt-btn-row">
-                <button
-                  type="button"
-                  className="nt-btn"
-                  onClick={handleSpeedRun}
-                  disabled={speedLoading}
-                >
-                  {speedLoading ? speedStage || "Menguji..." : "Mulai Speed Test"}
-                </button>
-                <button
-                  type="button"
-                  className="nt-btn nt-btn-ghost"
-                  onClick={() => runCheck(currentProfile.pingUrl, currentProfile.name)}
-                  disabled={pingLoading}
-                >
-                  {pingLoading ? "Ping..." : "Quick Ping"}
-                </button>
+            <div className="nt-selector-item">
+              <div className="nt-icon-circle nt-icon-dark">🌐</div>
+              <div>
+                <div className="nt-selector-label">Lokasi</div>
+                <div className="nt-loc-val">Indonesia</div>
               </div>
+            </div>
+          </div>
 
-              {latencyData && (
-                <div className="nt-result">
-                  <span className="nt-subtitle">
-                    Quick Ping ({latencyData.targetLabel}):{" "}
-                    <strong>{latencyData.success ? `${latencyData.latencyMs} ms` : latencyData.error}</strong>{" "}
-                    ({latencyData.checkedAt})
-                  </span>
-                </div>
-              )}
-
-              {speedError && (
-                <div className="nt-result">
-                  <p>Error: <strong>{speedError}</strong></p>
-                </div>
-              )}
-
-              {speedData && !speedError && (
-                <div className="nt-result nt-grid-2">
-                  <div className="nt-metric-box">
-                    <span className="nt-subtitle">Download</span>
-                    <strong>{speedData.downloadMbps} Mbps</strong>
-                  </div>
-                  <div className="nt-metric-box">
-                    <span className="nt-subtitle">Upload</span>
-                    <strong>{speedData.uploadMbps} Mbps</strong>
-                  </div>
-                  <div className="nt-metric-box">
-                    <span className="nt-subtitle">Ping Rata-rata</span>
-                    <strong>{speedData.pingMs} ms</strong>
-                  </div>
-                  <div className="nt-metric-box">
-                    <span className="nt-subtitle">Jitter</span>
-                    <strong>{speedData.jitterMs} ms</strong>
-                  </div>
-                </div>
-              )}
-            </section>
-          )}
-
-          {(activeTab === "all" || activeTab === "monitor") && (
-            <ContinuousPingCard onSummaryChange={setPingStats} />
-          )}
-
-          {(activeTab === "all" || activeTab === "info") && <DeviceInfoCard />}
-
-          {(activeTab === "all" || activeTab === "report") && (
-            <EndpointAndReportCard
-              speedData={speedData}
-              pingStats={pingStats}
-              historyCount={history.length}
+          <label className="nt-burst-row">
+            <input
+              type="checkbox"
+              checked={burstMode}
+              onChange={(e) => setBurstMode(e.target.checked)}
             />
+            <span>Mode Uji Beban Besar (10 MB)</span>
+          </label>
+
+          <div className="nt-divider-bar" />
+
+          <SpeedGauge
+            valueMbps={speedResult ? speedResult.downloadMbps : 0}
+            maxScale={burstMode ? 200 : 100}
+          />
+
+          <button
+            type="button"
+            className="nt-btn-coral"
+            onClick={handleStartTest}
+            disabled={running}
+          >
+            {running ? stageLabel || "Sedang Menguji..." : "Mulai Uji Kecepatan"}
+          </button>
+
+          <button type="button" className="nt-btn-save" onClick={handleSaveResult}>
+            Simpan
+          </button>
+
+          {savedNotice && <p className="nt-panel-desc">{savedNotice}</p>}
+
+          {speedResult && (
+            <div className="nt-stats-grid">
+              <div className="nt-stat-box">
+                <div className="nt-stat-label">Download</div>
+                <div className="nt-stat-num">{speedResult.downloadMbps} Mbps</div>
+              </div>
+              <div className="nt-stat-box">
+                <div className="nt-stat-label">Upload</div>
+                <div className="nt-stat-num">{speedResult.uploadMbps} Mbps</div>
+              </div>
+              <div className="nt-stat-box">
+                <div className="nt-stat-label">Ping</div>
+                <div className="nt-stat-num">{speedResult.pingMs} ms</div>
+              </div>
+              <div className="nt-stat-box">
+                <div className="nt-stat-label">Jitter</div>
+                <div className="nt-stat-num">{speedResult.jitterMs} ms</div>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Panel Monitor Paket */}
+      {activeView === "monitor" && (
+        <section className="nt-panel">
+          <div className="nt-panel-head">
+            <h2 className="nt-panel-title">Monitor Paket</h2>
+            <span className="nt-chip-soft">Loss {lossPct}%</span>
+          </div>
+          <p className="nt-panel-desc">
+            Pantau total paket, paket berjalan, dan paket hilang secara berkala.
+          </p>
+
+          <select
+            className="nt-select-light"
+            value={scriptId}
+            onChange={(e) => setScriptId(e.target.value)}
+          >
+            {PYTHON_SCRIPTS.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title}
+              </option>
+            ))}
+          </select>
+
+          <div className="nt-stats-grid">
+            <div className="nt-stat-box">
+              <div className="nt-stat-label">Total Paket</div>
+              <div className="nt-stat-num">{pktStats.total}</div>
+            </div>
+            <div className="nt-stat-box">
+              <div className="nt-stat-label">Paket Berjalan</div>
+              <div className="nt-stat-num">{pktStats.ok}</div>
+            </div>
+            <div className="nt-stat-box">
+              <div className="nt-stat-label">Paket Hilang</div>
+              <div className="nt-stat-num">{pktStats.loss}</div>
+            </div>
+            <div className="nt-stat-box">
+              <div className="nt-stat-label">Persentase Loss</div>
+              <div className="nt-stat-num">{lossPct}%</div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="nt-btn-coral"
+            style={{ marginTop: "12px" }}
+            onClick={() => setPktRunning((r) => !r)}
+          >
+            {pktRunning ? "Hentikan Monitor" : "Mulai Monitor Paket"}
+          </button>
+
+          <div className="nt-log-box">
+            {pktLogs.length === 0 ? "Belum ada log paket." : pktLogs.map((l, i) => <div key={i}>{l}</div>)}
+          </div>
+        </section>
+      )}
+
+      {/* Panel QR & RF */}
+      {activeView === "qr" && (
+        <section className="nt-panel">
+          <div className="nt-panel-head">
+            <h2 className="nt-panel-title">QR WiFi &amp; Sinyal RF</h2>
+            <span className="nt-chip-soft">{rfEval.grade}</span>
+          </div>
+          <p className="nt-panel-desc">
+            Browser tidak membaca SSID otomatis; isi SSID &amp; sandi WiFi untuk membuat QR yang bisa di-scan.
+          </p>
+
+          <input
+            className="nt-input-light"
+            placeholder="SSID WiFi"
+            value={ssidInput}
+            onChange={(e) => setSsidInput(e.target.value)}
+          />
+          <input
+            type="password"
+            className="nt-input-light"
+            style={{ marginTop: "8px" }}
+            placeholder="Password WiFi"
+            value={passInput}
+            onChange={(e) => setPassInput(e.target.value)}
+          />
+
+          {qrUrl && (
+            <div style={{ marginTop: "12px", textAlign: "center" }}>
+              <img src={qrUrl} alt="QR Code" style={{ width: 156, height: 156, borderRadius: 12 }} />
+              <div className="nt-panel-desc" style={{ marginTop: 6 }}>{wifiPayload}</div>
+            </div>
           )}
 
-          {(activeTab === "all" || activeTab === "monitor") && <PythonMonitorCard />}
+          <div className="nt-stats-grid">
+            <div className="nt-stat-box">
+              <div className="nt-stat-label">RSRP (dBm)</div>
+              <input
+                type="number"
+                className="nt-input-light"
+                value={rsrp}
+                onChange={(e) => setRsrp(e.target.value)}
+              />
+            </div>
+            <div className="nt-stat-box">
+              <div className="nt-stat-label">RSRQ (dB)</div>
+              <input
+                type="number"
+                className="nt-input-light"
+                value={rsrq}
+                onChange={(e) => setRsrq(e.target.value)}
+              />
+            </div>
+            <div className="nt-stat-box">
+              <div className="nt-stat-label">SINR (dB)</div>
+              <input
+                type="number"
+                className="nt-input-light"
+                value={sinr}
+                onChange={(e) => setSinr(e.target.value)}
+              />
+            </div>
+            <div className="nt-stat-box">
+              <div className="nt-stat-label">Kualitas</div>
+              <div className="nt-stat-num">{rfEval.grade}</div>
+            </div>
+          </div>
+        </section>
+      )}
 
-          {(activeTab === "all" || activeTab === "rf") && <RfSignalCard />}
-
-          {(activeTab === "all" || activeTab === "qr") && <ConnectionQrCard />}
-
-          {(activeTab === "all" || activeTab === "arch") && <ArchitectureInspectorCard />}
-
-          {(activeTab === "all" || activeTab === "history") && (
-            <LatencyHistoryCard history={history} onClear={clearHistory} />
-          )}
-        </div>
-      </main>
-
-      <nav className="nt-bottom-nav" aria-label="Navigasi Utama">
-        <div className="nt-bottom-nav-inner">
+      {/* Bilah navigasi bawah 5 tombol seperti gambar */}
+      <div className="nt-dock-wrap">
+        <nav className="nt-dock" aria-label="Navigasi">
           <button
             type="button"
-            className={`nt-nav-btn ${activeTab === "all" ? "active" : ""}`}
-            onClick={() => selectSection("all")}
+            className={`nt-dock-btn ${activeView === "home" ? "active" : ""}`}
+            onClick={() => goTab("home")}
+            title="Beranda"
           >
-            <span>Semua</span>
+            ⌂
           </button>
           <button
             type="button"
-            className={`nt-nav-btn ${activeTab === "speed" ? "active" : ""}`}
-            onClick={() => selectSection("speed")}
+            className={`nt-dock-btn ${activeView === "speed" ? "active" : ""}`}
+            onClick={() => goTab("speed")}
+            title="Kecepatan"
           >
-            <span>Speed</span>
+            &gt;_
           </button>
           <button
             type="button"
-            className="nt-nav-btn nt-nav-center"
-            onClick={() => setDrawerOpen((o) => !o)}
-            aria-label="Buka Laci Menu"
+            className="nt-dock-btn nt-dock-center"
+            onClick={() => setDrawerOpen(true)}
+            title="Menu"
           >
-            <span>≡</span>
+            ≡
           </button>
           <button
             type="button"
-            className={`nt-nav-btn ${activeTab === "monitor" ? "active" : ""}`}
-            onClick={() => selectSection("monitor")}
+            className={`nt-dock-btn ${activeView === "qr" ? "active" : ""}`}
+            onClick={() => goTab("qr")}
+            title="QR & RF"
           >
-            <span>Monitor</span>
+            [◫]
           </button>
           <button
             type="button"
-            className={`nt-nav-btn ${activeTab === "arch" ? "active" : ""}`}
-            onClick={() => selectSection("arch")}
+            className={`nt-dock-btn ${activeView === "monitor" ? "active" : ""}`}
+            onClick={() => goTab("monitor")}
+            title="Monitor"
           >
-            <span>Kode</span>
+            ▮▮▮
           </button>
-        </div>
-      </nav>
+        </nav>
+      </div>
 
       {drawerOpen && (
-        <div className="nt-drawer-backdrop" onClick={() => setDrawerOpen(false)}>
-          <div className="nt-drawer-panel" onClick={(e) => e.stopPropagation()}>
-            <div className="nt-row-between">
-              <h2>Menu Diagnostik Tambahan</h2>
-              <button type="button" className="nt-btn nt-btn-ghost" onClick={() => setDrawerOpen(false)}>
+        <div className="nt-sheet-backdrop" onClick={() => setDrawerOpen(false)}>
+          <div className="nt-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="nt-panel-head">
+              <h2 className="nt-panel-title">Menu Cepat</h2>
+              <button type="button" className="nt-chip-soft" onClick={() => setDrawerOpen(false)}>
                 Tutup
               </button>
             </div>
-            <p className="nt-subtitle">Pilih modul spesifik atau tampilkan seluruh panel sekaligus.</p>
-
-            <div className="nt-grid-2 nt-mt-12">
-              <button type="button" className="nt-btn nt-btn-ghost" onClick={() => selectSection("info")}>
-                Info Perangkat &amp; Link
+            <div className="nt-stats-grid">
+              <button type="button" className="nt-btn-coral" onClick={() => goTab("home")}>
+                Uji Kecepatan
               </button>
-              <button type="button" className="nt-btn nt-btn-ghost" onClick={() => selectSection("report")}>
-                Multi-Endpoint &amp; Laporan
+              <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("monitor")}>
+                Monitor Paket
               </button>
-              <button type="button" className="nt-btn nt-btn-ghost" onClick={() => selectSection("rf")}>
-                Evaluator Sinyal RF
-              </button>
-              <button type="button" className="nt-btn nt-btn-ghost" onClick={() => selectSection("qr")}>
-                QR WiFi &amp; Izin Browser
-              </button>
-              <button type="button" className="nt-btn nt-btn-ghost" onClick={() => selectSection("history")}>
-                Riwayat Latensi
-              </button>
-              <button type="button" className="nt-btn" onClick={() => selectSection("all")}>
-                Tampilkan Semua
+              <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("qr")}>
+                QR WiFi &amp; RF
               </button>
             </div>
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
