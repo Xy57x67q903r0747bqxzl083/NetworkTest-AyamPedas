@@ -440,3 +440,26 @@ body {
   padding: 18px 16px 28px;
   border-top: 1px solid var(--border-soft);
 }
+
+.nt-opt-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.nt-mini-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.nt-log-entry {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.nt-log-entry:last-child {
+  border-bottom: none;
+}

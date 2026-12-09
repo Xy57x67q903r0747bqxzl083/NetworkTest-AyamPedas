@@ -122,8 +122,13 @@ export default function App() {
   const [activeView, setActiveView] = useState("home");
   const [drawerOpen, setDrawerOpen] = useState(false);
 
+  // Kombinasi opsi: Server/Endpoint Kustom, Burst 10MB, Hanya Unduh (-noup ala fast), Multi-Stream (ala OpenSpeedTest)
   const [profileId, setProfileId] = useState(SERVER_PROFILES[0].id);
+  const [customDownUrl, setCustomDownUrl] = useState("");
   const [burstMode, setBurstMode] = useState(false);
+  const [skipUpload, setSkipUpload] = useState(false);
+  const [streamCount, setStreamCount] = useState(2);
+
   const [running, setRunning] = useState(false);
   const [stageLabel, setStageLabel] = useState("");
   const [liveMbps, setLiveMbps] = useState(0);
@@ -131,9 +136,21 @@ export default function App() {
   const [speedResult, setSpeedResult] = useState(null);
   const [savedNotice, setSavedNotice] = useState("");
 
+  // Log terstruktur ala Lifailon/Ookla-SpeedTest-API
+  const [apiLogs, setApiLogs] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("nt_api_structured_logs_v1") || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const [logCopied, setLogCopied] = useState(false);
+
+  // Tab 2: Konsol endpoint
   const [probeRunning, setProbeRunning] = useState(false);
   const [probeRows, setProbeRows] = useState([]);
 
+  // Tab 4: QR & RF
   const [ssidInput, setSsidInput] = useState("");
   const [passInput, setPassInput] = useState("");
   const [qrUrl, setQrUrl] = useState("");
@@ -141,6 +158,7 @@ export default function App() {
   const [rsrq, setRsrq] = useState(-11);
   const [sinr, setSinr] = useState(14);
 
+  // Tab 5: Monitor paket
   const [scriptId, setScriptId] = useState(PYTHON_SCRIPTS[0].id);
   const [pktRunning, setPktRunning] = useState(false);
   const [pktStats, setPktStats] = useState({ total: 0, ok: 0, loss: 0 });
@@ -203,6 +221,7 @@ export default function App() {
   }, [wifiPayload]);
 
   const currentProfile = SERVER_PROFILES.find((p) => p.id === profileId) || SERVER_PROFILES[0];
+  const effectiveDownUrl = customDownUrl.trim() || currentProfile.downUrl;
 
   const resetSpeedState = () => {
     setLiveMbps(0);
@@ -214,7 +233,7 @@ export default function App() {
   const handleToggleBurst = (checked) => {
     setBurstMode(checked);
     resetSpeedState();
-    setSavedNotice("Mode uji diubah. Tekan Mulai Uji Kecepatan untuk menguji ulang.");
+    setSavedNotice("Mode beban diubah. Tekan Mulai Uji Kecepatan untuk menguji ulang.");
   };
 
   const handleStartTest = async () => {
@@ -225,37 +244,58 @@ export default function App() {
     try {
       const pj = await measurePingJitterLive(currentProfile.pingUrl, burstMode ? 5 : 3);
 
-      setStageLabel(burstMode ? "Unduh Real-Time 10 MB..." : "Unduh Real-Time 3 MB...");
+      setStageLabel(
+        burstMode
+          ? `Unduh Burst 10 MB (${streamCount}x stream)...`
+          : `Unduh Real-Time (${streamCount}x stream)...`
+      );
       const downBytes = burstMode ? 10_000_000 : 3_000_000;
       const dl = await streamDownloadRealtime({
-        downUrl: currentProfile.downUrl,
+        downUrl: effectiveDownUrl,
         bytesSize: downBytes,
+        streams: streamCount,
         onTick: ({ instantMbps }) => {
           setLiveMbps(instantMbps);
           setSparkPoints((prev) => [...prev.slice(-29), instantMbps]);
         },
       });
 
-      setStageLabel(burstMode ? "Unggah Real-Time 4 MB..." : "Unggah Real-Time 1 MB...");
-      const upBytes = burstMode ? 4_000_000 : 1_000_000;
-      const ul = await runUploadRealtime({
-        upUrl: currentProfile.upUrl,
-        bytesSize: upBytes,
-        onTick: ({ instantMbps }) => {
-          setLiveMbps(instantMbps);
-          setSparkPoints((prev) => [...prev.slice(-29), instantMbps]);
-        },
-      });
+      let ul = null;
+      if (!skipUpload) {
+        setStageLabel(burstMode ? "Unggah Burst 4 MB..." : "Unggah Real-Time 1 MB...");
+        const upBytes = burstMode ? 4_000_000 : 1_000_000;
+        ul = await runUploadRealtime({
+          upUrl: currentProfile.upUrl,
+          bytesSize: upBytes,
+          onTick: ({ instantMbps }) => {
+            setLiveMbps(instantMbps);
+            setSparkPoints((prev) => [...prev.slice(-29), instantMbps]);
+          },
+        });
+      }
 
       const finalData = {
+        server: customDownUrl.trim() ? "Custom Endpoint" : currentProfile.name,
         downloadMbps: dl,
         uploadMbps: ul,
         pingMs: pj.pingMs,
         jitterMs: pj.jitterMs,
-        checkedAt: new Date().toLocaleTimeString("id-ID"),
+        streams: streamCount,
+        skipUpload,
+        checkedAt: new Date().toLocaleTimeString("id-ID", { hour12: false }),
       };
+
       setSpeedResult(finalData);
       setLiveMbps(dl);
+      setApiLogs((prev) => {
+        const next = [{ id: Date.now(), ...finalData }, ...prev].slice(0, 20);
+        try {
+          localStorage.setItem("nt_api_structured_logs_v1", JSON.stringify(next));
+        } catch {
+          // abaikan error storage
+        }
+        return next;
+      });
       await runCheck(currentProfile.pingUrl, currentProfile.name);
     } finally {
       setRunning(false);
@@ -268,15 +308,21 @@ export default function App() {
       setSavedNotice("Jalankan uji kecepatan dulu sebelum menyimpan.");
       return;
     }
+    setSavedNotice("Hasil sudah tercatat di log terstruktur (tersimpan otomatis).");
+  };
+
+  const handleCopyStructuredLogs = async () => {
+    const csvHeader = "Time,Server,Download_Mbps,Upload_Mbps,Ping_ms,Jitter_ms,Streams";
+    const rows = apiLogs.map(
+      (r) =>
+        `${r.checkedAt},"${r.server}",${r.downloadMbps},${r.uploadMbps ?? "SKIP"},${r.pingMs},${r.jitterMs},${r.streams}`
+    );
     try {
-      const prev = JSON.parse(localStorage.getItem("nt_saved_speed_v1") || "[]");
-      localStorage.setItem(
-        "nt_saved_speed_v1",
-        JSON.stringify([{ id: Date.now(), ...speedResult }, ...prev].slice(0, 20))
-      );
-      setSavedNotice("Hasil tersimpan di penyimpanan lokal browser.");
+      await navigator.clipboard.writeText([csvHeader, ...rows].join("\n"));
+      setLogCopied(true);
+      setTimeout(() => setLogCopied(false), 1600);
     } catch {
-      setSavedNotice("Gagal menyimpan ke storage.");
+      setLogCopied(false);
     }
   };
 
@@ -363,15 +409,58 @@ export default function App() {
             </div>
           </div>
 
-          <label className="nt-burst-row">
+          <div className="nt-opt-stack">
+            <label className="nt-burst-row" style={{ marginTop: 0 }}>
+              <input
+                type="checkbox"
+                checked={burstMode}
+                onChange={(e) => handleToggleBurst(e.target.checked)}
+                disabled={running}
+              />
+              <span>Mode Uji Beban Besar (10 MB)</span>
+            </label>
+
+            <label className="nt-burst-row" style={{ marginTop: 0 }}>
+              <input
+                type="checkbox"
+                checked={skipUpload}
+                onChange={(e) => {
+                  setSkipUpload(e.target.checked);
+                  resetSpeedState();
+                }}
+                disabled={running}
+              />
+              <span>Hanya Unduh (-noup • Cepat)</span>
+            </label>
+          </div>
+
+          <div className="nt-mini-row">
+            <select
+              className="nt-select-light"
+              value={streamCount}
+              onChange={(e) => {
+                setStreamCount(Number(e.target.value));
+                resetSpeedState();
+              }}
+              disabled={running}
+              aria-label="Jumlah Stream"
+            >
+              <option value={1}>1 Stream (Single)</option>
+              <option value={2}>2 Stream (Dual)</option>
+              <option value={4}>4 Stream (Quad)</option>
+            </select>
+
             <input
-              type="checkbox"
-              checked={burstMode}
-              onChange={(e) => handleToggleBurst(e.target.checked)}
+              className="nt-input-light"
+              placeholder="URL Download Kustom (opsional)"
+              value={customDownUrl}
+              onChange={(e) => {
+                setCustomDownUrl(e.target.value);
+                resetSpeedState();
+              }}
               disabled={running}
             />
-            <span>Mode Uji Beban Besar (10 MB)</span>
-          </label>
+          </div>
 
           <div className="nt-divider-bar" />
 
@@ -406,7 +495,9 @@ export default function App() {
               </div>
               <div className="nt-stat-box">
                 <div className="nt-stat-label">Upload</div>
-                <div className="nt-stat-num">{speedResult.uploadMbps} Mbps</div>
+                <div className="nt-stat-num">
+                  {speedResult.uploadMbps !== null ? `${speedResult.uploadMbps} Mbps` : "Dilewati"}
+                </div>
               </div>
               <div className="nt-stat-box">
                 <div className="nt-stat-label">Ping</div>
@@ -424,29 +515,52 @@ export default function App() {
       {activeView === "console" && (
         <section className="nt-panel">
           <div className="nt-panel-head">
-            <h2 className="nt-panel-title">Konsol Endpoint</h2>
-            <span className="nt-chip-soft">{probeRunning ? "Mengecek" : "Siap"}</span>
+            <h2 className="nt-panel-title">Log Terstruktur &amp; Endpoint</h2>
+            <span className="nt-chip-soft">{apiLogs.length} Log</span>
           </div>
-          <p className="nt-panel-desc">Uji respons ke beberapa endpoint sekaligus.</p>
+          <p className="nt-panel-desc">
+            Rekaman hasil uji format tabular/CSV dan pengecekan beberapa endpoint.
+          </p>
 
-          <button
-            type="button"
-            className="nt-btn-coral"
-            onClick={handleRunMultiProbe}
-            disabled={probeRunning}
-          >
-            {probeRunning ? "Menguji Endpoint..." : "Cek Semua Endpoint"}
-          </button>
+          <div className="nt-mini-row" style={{ marginTop: 0 }}>
+            <button
+              type="button"
+              className="nt-btn-coral"
+              onClick={handleRunMultiProbe}
+              disabled={probeRunning}
+            >
+              {probeRunning ? "Menguji..." : "Cek Endpoint"}
+            </button>
+            <button
+              type="button"
+              className="nt-btn-save"
+              style={{ marginTop: 0 }}
+              onClick={handleCopyStructuredLogs}
+            >
+              {logCopied ? "CSV Tersalin" : "Salin CSV Log"}
+            </button>
+          </div>
 
           <div className="nt-log-box">
             {probeRows.map((r) => (
-              <div key={r.id}>
+              <div key={r.id} className="nt-log-entry">
                 [{r.time}] {r.label} -&gt; {r.ok ? `${r.ms} ms` : `Gagal (${r.error})`}
               </div>
             ))}
-            {history.slice(0, 6).map((h) => (
-              <div key={h.id}>
-                [Riwayat {h.checkedAt}] {h.targetLabel}: {h.success ? `${h.latencyMs} ms` : h.error}
+            {apiLogs.length === 0 ? (
+              <div>Belum ada log hasil speed test.</div>
+            ) : (
+              apiLogs.map((item) => (
+                <div key={item.id} className="nt-log-entry">
+                  [{item.checkedAt}] {item.server} ({item.streams}x) | ↓{item.downloadMbps} Mbps | ↑
+                  {item.uploadMbps !== null ? `${item.uploadMbps} Mbps` : "SKIP"} | Ping {item.pingMs}ms | Jitter{" "}
+                  {item.jitterMs}ms
+                </div>
+              ))
+            )}
+            {history.slice(0, 4).map((h) => (
+              <div key={h.id} className="nt-log-entry">
+                [Ping {h.checkedAt}] {h.targetLabel}: {h.success ? `${h.latencyMs} ms` : h.error}
               </div>
             ))}
           </div>
@@ -568,7 +682,7 @@ export default function App() {
             type="button"
             className={`nt-dock-btn ${activeView === "console" ? "active" : ""}`}
             onClick={() => goTab("console")}
-            title="Konsol Endpoint"
+            title="Log & Endpoint"
           >
             &gt;_
           </button>
@@ -608,7 +722,7 @@ export default function App() {
             </div>
             <div className="nt-stats-grid">
               <button type="button" className="nt-btn-coral" onClick={() => goTab("home")}>Uji Kecepatan</button>
-              <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("console")}>Konsol Endpoint</button>
+              <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("console")}>Log &amp; Endpoint</button>
               <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("qr")}>QR WiFi &amp; RF</button>
               <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("monitor")}>Monitor Paket</button>
             </div>
