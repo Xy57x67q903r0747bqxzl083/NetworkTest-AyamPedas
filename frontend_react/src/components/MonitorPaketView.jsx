@@ -21,7 +21,7 @@ export default function MonitorPaketView({ onSaveResult }) {
   const lossRate =
     totalPackets > 0 ? ((lostPackets / totalPackets) * 100).toFixed(1) : "0.0";
 
-  const canSave = !running && (totalPackets > 0 || logs.length > 0);
+  const canSave = totalPackets > 0 || logs.length > 0;
 
   const clearTimer = () => {
     if (timerRef.current) {
@@ -58,11 +58,11 @@ export default function MonitorPaketView({ onSaveResult }) {
     setLogs([]);
 
     let seq = 0;
-    const maxSeq = 15;
     let total = 0;
     let ok = 0;
     let lost = 0;
 
+    // Jalan terus tanpa batas sampai user menekan Hentikan Monitor
     timerRef.current = setInterval(() => {
       seq += 1;
       total += 1;
@@ -84,13 +84,7 @@ export default function MonitorPaketView({ onSaveResult }) {
       setActivePackets(ok);
       setLostPackets(lost);
       setLogs((prev) => [line, ...prev]);
-
-      // Berhenti otomatis tanpa langsung mengirim ke History
-      if (seq >= maxSeq) {
-        clearTimer();
-        setRunning(false);
-      }
-    }, 450);
+    }, 550);
   };
 
   const stopMonitor = () => {
@@ -108,7 +102,7 @@ export default function MonitorPaketView({ onSaveResult }) {
     setSaved(false);
   };
 
-  // Hanya dipanggil saat tombol Simpan Hasil diklik
+  // Hanya dipanggil saat tombol Simpan Hasil diklik user
   const handleSaveClick = () => {
     if (!canSave || typeof onSaveResult !== "function") return;
     const pctNum = Number(lossRate);
