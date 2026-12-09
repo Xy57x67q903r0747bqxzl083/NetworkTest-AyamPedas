@@ -2,32 +2,32 @@ import React, { useEffect, useRef, useState } from "react";
 import { Play, Square, BookmarkPlus, RotateCcw, Download, X } from "lucide-react";
 import { checkNetworkReachable } from "../utils/networkCheck";
 
-const KEY_RIWAYAT = "monitor_paket_bersih_total_v1";
-const SKRIP = ["run_all_monitor.py", "gateway_monitor.py", "dns_monitor.py"];
+const KEY_CADANGAN = "ir_monitor_slot_pas_v1";
+const DAFTAR_SKRIP = ["run_all_monitor.py", "gateway_monitor.py", "dns_monitor.py"];
 
-function muatRiwayat() {
+function muatCadangan() {
   try {
-    if (Array.isArray(window.__RIWAYAT_MONITOR_TOTAL__)) {
-      return window.__RIWAYAT_MONITOR_TOTAL__;
+    if (Array.isArray(window.__MONITOR_SLOT_PAS_MEM__)) {
+      return window.__MONITOR_SLOT_PAS_MEM__;
     }
-    const raw = window.localStorage.getItem(KEY_RIWAYAT);
+    const raw = window.localStorage.getItem(KEY_CADANGAN);
     const parsed = raw ? JSON.parse(raw) : [];
     const arr = Array.isArray(parsed) ? parsed : [];
-    window.__RIWAYAT_MONITOR_TOTAL__ = arr;
+    window.__MONITOR_SLOT_PAS_MEM__ = arr;
     return arr;
   } catch {
     return [];
   }
 }
 
-function simpanRiwayat(arr) {
+function simpanCadangan(arr) {
   try {
-    window.__RIWAYAT_MONITOR_TOTAL__ = arr;
-    window.localStorage.setItem(KEY_RIWAYAT, JSON.stringify(arr));
+    window.__MONITOR_SLOT_PAS_MEM__ = arr;
+    window.localStorage.setItem(KEY_CADANGAN, JSON.stringify(arr));
   } catch {}
 }
 
-function buatTeksLaporan(item) {
+function formatTeks(item) {
   const logs = Array.isArray(item.logs) && item.logs.length > 0 ? item.logs : ["(Tidak ada log)"];
   return [
     "LAPORAN RIWAYAT MONITOR PAKET",
@@ -39,8 +39,8 @@ function buatTeksLaporan(item) {
   ].join("\n");
 }
 
-function unduhLaporanTxt(item) {
-  const blob = new Blob([buatTeksLaporan(item)], { type: "text/plain;charset=utf-8" });
+function unduhTxt(item) {
+  const blob = new Blob([formatTeks(item)], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -51,19 +51,19 @@ function unduhLaporanTxt(item) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-export default function MonitorPaketBersihTotal() {
+export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
   const timerRef = useRef(null);
   const sibukRef = useRef(false);
   const rttRef = useRef([]);
 
-  const [script, setScript] = useState(SKRIP[0]);
+  const [script, setScript] = useState(DAFTAR_SKRIP[0]);
   const [running, setRunning] = useState(false);
   const [total, setTotal] = useState(0);
   const [okCount, setOkCount] = useState(0);
   const [lossCount, setLossCount] = useState(0);
   const [logs, setLogs] = useState([]);
   const [saved, setSaved] = useState(false);
-  const [riwayat, setRiwayat] = useState(() => muatRiwayat());
+  const [riwayat, setRiwayat] = useState(() => muatCadangan());
   const [detail, setDetail] = useState(null);
 
   const lossPct = total > 0 ? ((lossCount / total) * 100).toFixed(1) : "0.0";
@@ -78,7 +78,7 @@ export default function MonitorPaketBersihTotal() {
   };
 
   useEffect(() => {
-    setRiwayat(muatRiwayat());
+    setRiwayat(muatCadangan());
     return () => stopTimer();
   }, []);
 
@@ -157,7 +157,8 @@ export default function MonitorPaketBersihTotal() {
     const avgMs = rtts.length > 0 ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length) : 0;
 
     const item = {
-      id: `pkt-${Date.now()}`,
+      id: `mon-${Date.now()}`,
+      type: "monitor",
       script,
       total,
       ok: okCount,
@@ -168,12 +169,20 @@ export default function MonitorPaketBersihTotal() {
       logs: [...logs],
       checkedDate: now.toLocaleDateString("id-ID"),
       checkedAt: jamNow(),
+      createdAt: now.toISOString(),
     };
 
-    const next = [item, ...muatRiwayat()].slice(0, 50);
-    simpanRiwayat(next);
+    const next = [item, ...muatCadangan()].slice(0, 50);
+    simpanCadangan(next);
     setRiwayat(next);
     setSaved(true);
+
+    if (typeof onSaveResult === "function") {
+      onSaveResult(item);
+    }
+    if (typeof onSaveHistory === "function") {
+      onSaveHistory(item);
+    }
   };
 
   return (
@@ -219,7 +228,7 @@ export default function MonitorPaketBersihTotal() {
             marginBottom: 12,
           }}
         >
-          {SKRIP.map((s) => (
+          {DAFTAR_SKRIP.map((s) => (
             <option key={s} value={s}>{s}</option>
           ))}
         </select>
@@ -332,7 +341,7 @@ export default function MonitorPaketBersihTotal() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => unduhLaporanTxt(it)}
+                  onClick={() => unduhTxt(it)}
                   style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "6px 11px", borderRadius: 999, border: "none", background: "#ff6b57", color: "#fff", fontSize: "0.72rem", fontWeight: 700, cursor: "pointer" }}
                 >
                   <Download size={12} />
@@ -365,7 +374,7 @@ export default function MonitorPaketBersihTotal() {
               </button>
             </div>
             <pre style={{ flex: 1, overflowY: "auto", margin: 0, padding: 10, borderRadius: 12, border: "1px solid #ece5dc", background: "#fcfaf7", fontSize: "0.72rem", whiteSpace: "pre-wrap" }}>
-              {buatTeksLaporan(detail)}
+              {formatTeks(detail)}
             </pre>
           </div>
         </div>

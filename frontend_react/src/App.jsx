@@ -29,7 +29,7 @@ import {
   streamDownloadRealtime,
   runUploadRealtime,
 } from "./services/realtimeSpeedService";
-import MonitorPaketBersihTotal from "./components/MonitorPaketBersihTotal";
+import MonitorPaketSlotPas from "./components/MonitorPaketSlotPas";
 
 function getNowStamp() {
   const now = new Date();
@@ -372,6 +372,28 @@ export default function App() {
   const heroValue = running ? liveMbps : result ? (result.downloadMbps ?? result.uploadMbps ?? 0) : 0;
   const gradeLabel = getConnectionGrade(result, lossRateNum);
 
+  const handleSaveMonitorSlotPas = (item) => {
+    if (!item) return;
+    try {
+      setMonitorHistory((prev) => {
+        const arr = Array.isArray(prev) ? prev : [];
+        if (arr.some((x) => x && x.id === item.id)) return arr;
+        const next = [item, ...arr].slice(0, 50);
+        try { localStorage.setItem("ir_monitor_sessions_v1", JSON.stringify(next)); } catch {}
+        return next;
+      });
+    } catch {}
+    try {
+      setHistory((prev) => {
+        const arr = Array.isArray(prev) ? prev : [];
+        if (arr.some((x) => x && x.id === item.id)) return arr;
+        const next = [item, ...arr].slice(0, 100);
+        try { localStorage.setItem("nt_api_structured_logs_v1", JSON.stringify(next)); } catch {}
+        return next;
+      });
+    } catch {}
+  };
+
   return (
     <div className="ir-app-shell">
       {view === "home" && (
@@ -513,7 +535,7 @@ export default function App() {
       {view === "monitor" && <MonitorPaketView onSaveResult={handleSaveMonitorResult} />}
 
       {view !== "home" && view !== "video" && view !== "monitor" && (
-        <MonitorPaketBersihTotal />
+        <MonitorPaketSlotPas onSaveResult={handleSaveMonitorSlotPas} onSaveHistory={handleSaveMonitorSlotPas} />
       )}
 
       <nav className="ir-dock-nav" aria-label="Navigasi">
