@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Play, Square, BookmarkPlus, RotateCcw, ExternalLink, X, Trash2 } from "lucide-react";
+import { checkNetworkReachable } from "../utils/networkCheck";
 
 const MONITOR_SCRIPTS = [
   { id: "run_all_monitor.py", label: "run_all_monitor.py", target: "8.8.8.8" },
@@ -9,6 +10,7 @@ const MONITOR_SCRIPTS = [
 
 export default function MonitorPaketView({ onSaveResult }) {
   const timerRef = useRef(null);
+  const busyTickRef = useRef(false);
 
   const [scriptId, setScriptId] = useState(MONITOR_SCRIPTS[0].id);
   const [running, setRunning] = useState(false);
@@ -29,6 +31,7 @@ export default function MonitorPaketView({ onSaveResult }) {
       clearInterval(timerRef.current);
       timerRef.current = null;
     }
+    busyTickRef.current = false;
   };
 
   useEffect(() => {
@@ -44,12 +47,22 @@ export default function MonitorPaketView({ onSaveResult }) {
       })
       .replace(/\./g, ".");
 
-  const startMonitor = () => {
+  const startMonitor = async () => {
     if (running) return;
     clearTimer();
 
     const activeScript =
       MONITOR_SCRIPTS.find((s) => s.id === scriptId) || MONITOR_SCRIPTS[0];
+
+    const online = await checkNetworkReachable(2000);
+    if (!online) {
+      setRunning(false);
+      setLogs((prev) => [
+        `[${nowClock()}] ${activeScript.label} OFFLINE — Koneksi terputus / Wi-Fi mati`,
+        ...prev,
+      ]);
+      return;
+    }
 
     setSaved(false);
     setRunning(true);
@@ -63,29 +76,42 @@ export default function MonitorPaketView({ onSaveResult }) {
     let ok = 0;
     let lost = 0;
 
-    // Berjalan terus sampai dihentikan; tanpa paksaan LOSS tiap kelipatan 7
-    timerRef.current = setInterval(() => {
+    timerRef.current = setInterval(async () => {
+      if (busyTickRef.current) return;
+      busyTickRef.current = true;
+
+      const t0 = performance.now();
+      const reachable = await checkNetworkReachable(2000);
+      const elapsedMs = Math.max(15, Math.round(performance.now() - t0));
+
+      busyTickRef.current = false;
+      if (!timerRef.current) return;
+
       seq += 1;
       total += 1;
 
-      const isLoss = Math.random() < 0.02;
-      if (isLoss) {
+      if (!reachable) {
         lost += 1;
-      } else {
-        ok += 1;
+        const currentLoss = ((lost / total) * 100).toFixed(1);
+        setTotalPackets(total);
+        setLostPackets(lost);
+        setLogs((prev) => [
+          `[${nowClock()}] ${activeScript.label} #${seq} OFFLINE / LOSS (Loss ${currentLoss}%)`,
+          ...prev,
+        ]);
+        clearTimer();
+        setRunning(false);
+        return;
       }
 
+      ok += 1;
       const currentLoss = ((lost / total) * 100).toFixed(1);
-      const rtt = 22 + Math.floor(Math.random() * 38);
-      const line = isLoss
-        ? `[${nowClock()}] ${activeScript.label} #${seq} LOSS (Loss ${currentLoss}%)`
-        : `[${nowClock()}] ${activeScript.label} #${seq} ${rtt}ms (Loss ${currentLoss}%)`;
+      const line = `[${nowClock()}] ${activeScript.label} #${seq} ${elapsedMs}ms (Loss ${currentLoss}%)`;
 
       setTotalPackets(total);
       setActivePackets(ok);
-      setLostPackets(lost);
       setLogs((prev) => [line, ...prev]);
-    }, 600);
+    }, 800);
   };
 
   const stopMonitor = () => {
@@ -103,7 +129,6 @@ export default function MonitorPaketView({ onSaveResult }) {
     setSaved(false);
   };
 
-  // Hanya dipanggil saat tombol Simpan Hasil diklik user
   const handleSaveClick = () => {
     if (!canSave || typeof onSaveResult !== "function") return;
     const pctNum = Number(lossRate);
@@ -381,7 +406,7 @@ export default function MonitorPaketView({ onSaveResult }) {
             "Belum ada log."
           ) : (
             logs.map((entry, idx) => {
-              const isLoss = entry.includes("LOSS");
+              const isLoss = entry.includes("LOSS") || entry.includes("OFFLINE");
               return (
                 <div
                   key={idx}
@@ -478,7 +503,7 @@ export default function MonitorPaketView({ onSaveResult }) {
                 <div style={{ textAlign: "center", color: "#57524c" }}>Belum ada log.</div>
               ) : (
                 logs.map((entry, idx) => {
-                  const isLoss = entry.includes("LOSS");
+                  const isLoss = entry.includes("LOSS") || entry.includes("OFFLINE");
                   return (
                     <div
                       key={idx}

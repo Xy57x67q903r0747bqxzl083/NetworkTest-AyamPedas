@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Play, Film, BookmarkPlus, RotateCcw, Wifi, CheckCircle2 } from "lucide-react";
+import { Play, Film, BookmarkPlus, RotateCcw, Wifi, WifiOff, CheckCircle2 } from "lucide-react";
+import { checkNetworkReachable } from "../utils/networkCheck";
 
 const YT_RESOLUTIONS = [
   { id: "240p", label: "240p", embedSize: "426×240", size: "1.2 MB", ytBitrateMbps: 0.4, minReqMbps: 0.5 },
@@ -25,6 +26,7 @@ export default function VideoTestPage({ onSaveResult }) {
   const [resReport, setResReport] = useState(null);
   const [lastMode, setLastMode] = useState(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [offlineError, setOfflineError] = useState("");
 
   useEffect(() => {
     activeResRef.current = activeResId;
@@ -111,18 +113,6 @@ export default function VideoTestPage({ onSaveResult }) {
       }
       ctx.stroke();
 
-      if (isRunning) {
-        ctx.strokeStyle = "rgba(255, 179, 168, 0.55)";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let x = 0; x <= w; x += 10) {
-          const y = h / 2 + Math.cos(x * 0.03 - t * 1.3) * 16;
-          if (x === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-
       animId = requestAnimationFrame(draw);
     };
 
@@ -135,6 +125,7 @@ export default function VideoTestPage({ onSaveResult }) {
     activeResRef.current = resId;
     setActiveResId(resId);
     setSavedNotice(false);
+    setOfflineError("");
     setPhase("idle");
   };
 
@@ -147,6 +138,7 @@ export default function VideoTestPage({ onSaveResult }) {
     setResReport(null);
     setLastMode(null);
     setSavedNotice(false);
+    setOfflineError("");
     setResRunner({ running: false, index: 0, total: 0 });
   };
 
@@ -178,9 +170,17 @@ export default function VideoTestPage({ onSaveResult }) {
     };
   };
 
-  const startMainVideoTest = () => {
+  const startMainVideoTest = async () => {
     if (isRunning) return;
     clearTimers();
+    setOfflineError("");
+
+    const online = await checkNetworkReachable(2000);
+    if (!online) {
+      setPhase("idle");
+      setOfflineError("Koneksi terputus / tidak ada internet saat memulai uji video.");
+      return;
+    }
 
     const previousResId = activeResRef.current;
     setSavedNotice(false);
@@ -207,7 +207,15 @@ export default function VideoTestPage({ onSaveResult }) {
 
     runStep(0);
 
-    timerRef.current = setInterval(() => {
+    timerRef.current = setInterval(async () => {
+      const stillOnline = await checkNetworkReachable(1800);
+      if (!stillOnline) {
+        clearTimers();
+        setPhase("idle");
+        setOfflineError("Koneksi terputus di tengah pengujian video.");
+        return;
+      }
+
       idx += 1;
       if (idx < YT_RESOLUTIONS.length) {
         runStep(idx);
@@ -232,12 +240,20 @@ export default function VideoTestPage({ onSaveResult }) {
         });
         setPhase("done");
       }
-    }, 550);
+    }, 650);
   };
 
-  const runYouTubeResolutionAuto = (resId) => {
+  const runYouTubeResolutionAuto = async (resId) => {
     if (isRunning) return;
     clearTimers();
+    setOfflineError("");
+
+    const online = await checkNetworkReachable(2000);
+    if (!online) {
+      setResRunner({ running: false, index: 0, total: 0 });
+      setOfflineError("Koneksi terputus / tidak ada internet untuk uji resolusi.");
+      return;
+    }
 
     const chosenId = resId || activeResRef.current || activeResId;
     const target = YT_RESOLUTIONS.find((r) => r.id === chosenId) || activeResObj;
@@ -252,8 +268,15 @@ export default function VideoTestPage({ onSaveResult }) {
     setPhase("idle");
     setResRunner({ running: true, index: 1, total: 1 });
 
-    timeoutRef.current = setTimeout(() => {
+    timeoutRef.current = setTimeout(async () => {
       timeoutRef.current = null;
+      const stillOnline = await checkNetworkReachable(1800);
+      if (!stillOnline) {
+        setResRunner({ running: false, index: 0, total: 0 });
+        setOfflineError("Koneksi terputus saat menguji resolusi video.");
+        return;
+      }
+
       const finalId = activeResRef.current || target.id;
       const finalTarget = YT_RESOLUTIONS.find((r) => r.id === finalId) || target;
       const measuredMbps = Number((finalTarget.minReqMbps * 1.1).toFixed(1));
@@ -329,36 +352,39 @@ export default function VideoTestPage({ onSaveResult }) {
     });
   };
 
-  const topCardTitle =
-    phase === "running"
-      ? `Menguji ${seqCurrentRes.label} (${seqIndex + 1}/${YT_RESOLUTIONS.length})`
-      : resRunner.running
-      ? `Menguji Resolusi ${activeResObj.label}...`
-      : lastMode === "sequence" && report
-      ? `Uji 240p–2160p Selesai • Maks ${report.maxRes}`
-      : matchingResReport
-      ? `Uji Selesai • ${matchingResReport.label} (${matchingResReport.verdict})`
-      : "Siap Uji Streaming Video";
+  const topCardTitle = offlineError
+    ? "Koneksi Terputus"
+    : phase === "running"
+    ? `Menguji ${seqCurrentRes.label} (${seqIndex + 1}/${YT_RESOLUTIONS.length})`
+    : resRunner.running
+    ? `Menguji Resolusi ${activeResObj.label}...`
+    : lastMode === "sequence" && report
+    ? `Uji 240p–2160p Selesai • Maks ${report.maxRes}`
+    : matchingResReport
+    ? `Uji Selesai • ${matchingResReport.label} (${matchingResReport.verdict})`
+    : "Siap Uji Streaming Video";
 
-  const topCardSubtitle =
-    phase === "running"
-      ? `Urutan 240p → 2160p • Target ${seqCurrentRes.label} (${seqCurrentRes.embedSize}) • Beban ${seqCurrentRes.ytBitrateMbps} Mbps`
-      : resRunner.running
-      ? `Target ${activeResObj.label} (${activeResObj.embedSize}) • Beban ${activeResObj.ytBitrateMbps} Mbps`
-      : lastMode === "sequence" && report
-      ? `Kecepatan maks ${report.measuredMbps} Mbps • Buffer ${report.bufferPct}%`
-      : matchingResReport
-      ? `Kecepatan terukur ${matchingResReport.measuredMbps} Mbps • Buffer ${matchingResReport.bufferPct}%`
-      : "Mulai Uji Video akan menguji berurutan dari 240p sampai 2160p.";
+  const topCardSubtitle = offlineError
+    ? offlineError
+    : phase === "running"
+    ? `Urutan 240p → 2160p • Target ${seqCurrentRes.label} (${seqCurrentRes.embedSize}) • Beban ${seqCurrentRes.ytBitrateMbps} Mbps`
+    : resRunner.running
+    ? `Target ${activeResObj.label} (${activeResObj.embedSize}) • Beban ${activeResObj.ytBitrateMbps} Mbps`
+    : lastMode === "sequence" && report
+    ? `Kecepatan maks ${report.measuredMbps} Mbps • Buffer ${report.bufferPct}%`
+    : matchingResReport
+    ? `Kecepatan terukur ${matchingResReport.measuredMbps} Mbps • Buffer ${matchingResReport.bufferPct}%`
+    : "Mulai Uji Video akan menguji berurutan dari 240p sampai 2160p.";
 
-  const footerStatusText =
-    phase === "running"
-      ? `Menguji ${seqCurrentRes.label} (240p sampai 2160p)...`
-      : resRunner.running
-      ? `Uji ${activeResObj.label} sedang berjalan`
-      : hasAnyResult
-      ? "Hasil uji siap dilihat di panel bawah"
-      : "Menunggu mulai uji video";
+  const footerStatusText = offlineError
+    ? "Offline / Tidak ada koneksi"
+    : phase === "running"
+    ? `Menguji ${seqCurrentRes.label} (240p sampai 2160p)...`
+    : resRunner.running
+    ? `Uji ${activeResObj.label} sedang berjalan`
+    : hasAnyResult
+    ? "Hasil uji siap dilihat di panel bawah"
+    : "Menunggu mulai uji video";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -445,16 +471,20 @@ export default function VideoTestPage({ onSaveResult }) {
                 fontSize: "0.68rem",
                 fontWeight: 700,
                 marginBottom: 8,
-                background: isRunning
+                background: offlineError
+                  ? "rgba(239, 68, 68, 0.22)"
+                  : isRunning
                   ? "rgba(255, 107, 87, 0.2)"
                   : hasAnyResult
                   ? "rgba(34, 197, 94, 0.16)"
                   : "rgba(255, 250, 245, 0.08)",
-                color: isRunning ? "#ff8a7a" : hasAnyResult ? "#86efac" : "#d6cec4",
+                color: offlineError ? "#fca5a5" : isRunning ? "#ff8a7a" : hasAnyResult ? "#86efac" : "#d6cec4",
               }}
             >
               <span>
-                {phase === "running"
+                {offlineError
+                  ? "OFFLINE"
+                  : phase === "running"
                   ? `URUTAN ${seqCurrentRes.label}`
                   : resRunner.running
                   ? `AUTO ${activeResObj.label}`
@@ -484,11 +514,15 @@ export default function VideoTestPage({ onSaveResult }) {
             background: "#1b1716",
             borderTop: "1px solid rgba(255,250,245,0.08)",
             fontSize: "0.76rem",
-            color: "#ece5dc",
+            color: offlineError ? "#fca5a5" : "#ece5dc",
           }}
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-            <Wifi size={14} style={{ color: "#ff6b57" }} />
+            {offlineError ? (
+              <WifiOff size={14} style={{ color: "#f87171" }} />
+            ) : (
+              <Wifi size={14} style={{ color: "#ff6b57" }} />
+            )}
             {footerStatusText}
           </span>
           <span style={{ fontWeight: 700, color: "#fffaf5" }}>{progressPct}%</span>
@@ -555,24 +589,10 @@ export default function VideoTestPage({ onSaveResult }) {
           }}
         >
           <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            <span
-              style={{
-                fontSize: "0.84rem",
-                fontWeight: 800,
-                lineHeight: 1.25,
-                color: "#141210",
-              }}
-            >
+            <span style={{ fontSize: "0.84rem", fontWeight: 800, lineHeight: 1.25, color: "#141210" }}>
               Resolusi Video
             </span>
-            <span
-              style={{
-                fontSize: "0.72rem",
-                fontWeight: 600,
-                lineHeight: 1.25,
-                color: "#57524c",
-              }}
-            >
+            <span style={{ fontSize: "0.72rem", fontWeight: 600, lineHeight: 1.25, color: "#57524c" }}>
               (240p - 2160p)
             </span>
           </div>
@@ -586,24 +606,10 @@ export default function VideoTestPage({ onSaveResult }) {
               textAlign: "right",
             }}
           >
-            <span
-              style={{
-                fontSize: "0.78rem",
-                fontWeight: 800,
-                lineHeight: 1.25,
-                color: "#e05543",
-              }}
-            >
+            <span style={{ fontSize: "0.78rem", fontWeight: 800, lineHeight: 1.25, color: "#e05543" }}>
               Beban {activeResObj.ytBitrateMbps} Mbps
             </span>
-            <span
-              style={{
-                fontSize: "0.7rem",
-                fontWeight: 600,
-                lineHeight: 1.25,
-                color: "#57524c",
-              }}
-            >
+            <span style={{ fontSize: "0.7rem", fontWeight: 600, lineHeight: 1.25, color: "#57524c" }}>
               (Min. {activeResObj.minReqMbps} Mbps)
             </span>
           </div>
@@ -631,17 +637,9 @@ export default function VideoTestPage({ onSaveResult }) {
                   color: isSelected ? "#ff6b57" : "#141210",
                   cursor: isRunning ? "not-allowed" : "pointer",
                   opacity: isRunning ? 0.6 : 1,
-                  transition: "all 0.15s ease",
                 }}
               >
-                <span
-                  style={{
-                    fontSize: "0.82rem",
-                    fontWeight: 800,
-                    lineHeight: 1.2,
-                    color: isSelected ? "#ff6b57" : "#141210",
-                  }}
-                >
+                <span style={{ fontSize: "0.82rem", fontWeight: 800, lineHeight: 1.2 }}>
                   {r.label}
                 </span>
                 <span
@@ -672,24 +670,8 @@ export default function VideoTestPage({ onSaveResult }) {
               gap: 10,
             }}
           >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 8,
-              }}
-            >
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontSize: "0.8rem",
-                  fontWeight: 800,
-                  color: "#141210",
-                }}
-              >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.8rem", fontWeight: 800, color: "#141210" }}>
                 <CheckCircle2 size={15} style={{ color: "#16a34a" }} />
                 {sequenceItems.length > 0
                   ? "Hasil Uji Video (240p → 2160p)"
@@ -760,23 +742,13 @@ export default function VideoTestPage({ onSaveResult }) {
             )}
 
             {matchingResReport && (
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  gap: 10,
-                  fontSize: "0.76rem",
-                }}
-              >
-                <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                  <strong style={{ color: "#141210" }}>
-                    YouTube {matchingResReport.label} ({matchingResReport.size}) • {matchingResReport.verdict}
-                  </strong>
-                  <span style={{ color: "#57524c", fontSize: "0.7rem" }}>
-                    Bitrate YT: {matchingResReport.ytBitrateMbps} Mbps • Syarat: ≥ {matchingResReport.minReqMbps} Mbps • Speed: {matchingResReport.measuredMbps} Mbps • Buffer: {matchingResReport.bufferPct}%
-                  </span>
-                </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: "0.76rem" }}>
+                <strong style={{ color: "#141210" }}>
+                  YouTube {matchingResReport.label} ({matchingResReport.size}) • {matchingResReport.verdict}
+                </strong>
+                <span style={{ color: "#57524c", fontSize: "0.7rem" }}>
+                  Bitrate YT: {matchingResReport.ytBitrateMbps} Mbps • Syarat: ≥ {matchingResReport.minReqMbps} Mbps • Speed: {matchingResReport.measuredMbps} Mbps • Buffer: {matchingResReport.bufferPct}%
+                </span>
               </div>
             )}
           </div>
