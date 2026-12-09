@@ -131,11 +131,9 @@ export default function App() {
   const [speedResult, setSpeedResult] = useState(null);
   const [savedNotice, setSavedNotice] = useState("");
 
-  // Tab 2: Konsol endpoint
   const [probeRunning, setProbeRunning] = useState(false);
   const [probeRows, setProbeRows] = useState([]);
 
-  // Tab 4: QR & RF
   const [ssidInput, setSsidInput] = useState("");
   const [passInput, setPassInput] = useState("");
   const [qrUrl, setQrUrl] = useState("");
@@ -143,7 +141,6 @@ export default function App() {
   const [rsrq, setRsrq] = useState(-11);
   const [sinr, setSinr] = useState(14);
 
-  // Tab 5: Monitor paket
   const [scriptId, setScriptId] = useState(PYTHON_SCRIPTS[0].id);
   const [pktRunning, setPktRunning] = useState(false);
   const [pktStats, setPktStats] = useState({ total: 0, ok: 0, loss: 0 });
@@ -207,13 +204,22 @@ export default function App() {
 
   const currentProfile = SERVER_PROFILES.find((p) => p.id === profileId) || SERVER_PROFILES[0];
 
-  // Reset total dari awal setiap kali tombol ditekan
-  const handleStartTest = async () => {
-    setRunning(true);
+  const resetSpeedState = () => {
     setLiveMbps(0);
     setSparkPoints([]);
     setSpeedResult(null);
     setSavedNotice("");
+  };
+
+  const handleToggleBurst = (checked) => {
+    setBurstMode(checked);
+    resetSpeedState();
+    setSavedNotice("Mode uji diubah. Tekan Mulai Uji Kecepatan untuk menguji ulang.");
+  };
+
+  const handleStartTest = async () => {
+    setRunning(true);
+    resetSpeedState();
     setStageLabel("Mengukur Ping & Jitter...");
 
     try {
@@ -333,7 +339,10 @@ export default function App() {
                 <select
                   className="nt-select-clean"
                   value={profileId}
-                  onChange={(e) => setProfileId(e.target.value)}
+                  onChange={(e) => {
+                    setProfileId(e.target.value);
+                    resetSpeedState();
+                  }}
                   disabled={running}
                 >
                   {SERVER_PROFILES.map((s) => (
@@ -358,7 +367,7 @@ export default function App() {
             <input
               type="checkbox"
               checked={burstMode}
-              onChange={(e) => setBurstMode(e.target.checked)}
+              onChange={(e) => handleToggleBurst(e.target.checked)}
               disabled={running}
             />
             <span>Mode Uji Beban Besar (10 MB)</span>
