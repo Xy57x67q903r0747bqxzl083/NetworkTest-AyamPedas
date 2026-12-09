@@ -21,6 +21,17 @@ const ENDPOINT_CHECKS = [
   { id: "gh", label: "GitHub API", url: "https://api.github.com" },
 ];
 
+function parseTraceText(rawText) {
+  const map = {};
+  rawText.split("\n").forEach((line) => {
+    const idx = line.indexOf("=");
+    if (idx > 0) {
+      map[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+    }
+  });
+  return map;
+}
+
 function CreamSpeedGauge({ valueMbps = 0, maxScale = 100, points = [] }) {
   const clamped = Math.max(0, Math.min(maxScale, Number(valueMbps) || 0));
   const ratio = clamped / maxScale;
@@ -160,6 +171,9 @@ export default function App() {
   const [pktLogModalOpen, setPktLogModalOpen] = useState(false);
   const [pktCopied, setPktCopied] = useState(false);
 
+  const [traceInfo, setTraceInfo] = useState(null);
+  const [traceLoading, setTraceLoading] = useState(false);
+
   const { history, runCheck } = useLatencyCheck();
 
   useEffect(() => {
@@ -214,6 +228,30 @@ export default function App() {
     setSelectedServer(srv);
     resetSpeedState();
     setSavedNotice(`Server diganti ke ${srv.sponsor} (${srv.city}). Tekan Mulai Uji Kecepatan.`);
+  };
+
+  const handleInspectTrace = async () => {
+    setTraceLoading(true);
+    const t0 = performance.now();
+    try {
+      const res = await fetch(`https://1.1.1.1/cdn-cgi/trace?_=${Date.now()}`, {
+        cache: "no-store",
+      });
+      const txt = await res.text();
+      const parsed = parseTraceText(txt);
+      setTraceInfo({
+        ip: parsed.ip || "-",
+        colo: parsed.colo || "-",
+        loc: parsed.loc || "-",
+        http: parsed.http || "-",
+        tls: parsed.tls || "-",
+        rttMs: Math.round(performance.now() - t0),
+      });
+    } catch {
+      setTraceInfo({ error: "Gagal mengambil trace jaringan" });
+    } finally {
+      setTraceLoading(false);
+    }
   };
 
   const executeSpeedRun = async ({ forceOnlyDownload = false } = {}) => {
@@ -355,6 +393,13 @@ export default function App() {
         jitterMs: speedResult.jitterMs,
       })
     : null;
+
+  const latestMbps = speedResult?.downloadMbps ?? apiLogs[0]?.downloadMbps ?? 0;
+  const videoLadder = [
+    { label: "720p HD", minMbps: 3 },
+    { label: "1080p FHD", minMbps: 8 },
+    { label: "4K UHD", minMbps: 25 },
+  ];
 
   const lossPct = pktStats.total > 0 ? ((pktStats.loss / pktStats.total) * 100).toFixed(1) : "0.0";
 
@@ -839,16 +884,76 @@ export default function App() {
 
       {drawerOpen && (
         <div className="nt-sheet-backdrop" onClick={() => setDrawerOpen(false)}>
-          <div className="nt-sheet" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="nt-sheet"
+            style={{ maxHeight: "86vh", overflowY: "auto" }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="nt-panel-head">
-              <h2 className="nt-panel-title">Menu Cepat</h2>
+              <h2 className="nt-panel-title">Menu Cepat • {networkTag}</h2>
               <button type="button" className="nt-chip-soft" onClick={() => setDrawerOpen(false)}>Tutup</button>
             </div>
+
             <div className="nt-stats-grid">
               <button type="button" className="nt-btn-coral" onClick={() => goTab("home")}>Uji Kecepatan</button>
               <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("console")}>Log &amp; Endpoint</button>
               <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("monitor")}>Monitor Paket</button>
               <button type="button" className="nt-btn-save" style={{ marginTop: 0 }} onClick={() => goTab("history")}>History</button>
+            </div>
+
+            <div className="nt-stat-box" style={{ marginTop: 12, textAlign: "left" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <strong style={{ fontSize: "0.88rem", color: "#1f1d1b" }}>
+                  Cek IP, Colo &amp; Trace Jaringan
+                </strong>
+                <button
+                  type="button"
+                  className="nt-chip-soft"
+                  onClick={handleInspectTrace}
+                  disabled={traceLoading}
+                >
+                  {traceLoading ? "Memuat..." : "Ambil Trace"}
+                </button>
+              </div>
+              {traceInfo ? (
+                traceInfo.error ? (
+                  <div className="nt-panel-desc" style={{ marginTop: 6 }}>{traceInfo.error}</div>
+                ) : (
+                  <div style={{ fontSize: "0.78rem", color: "#3a3632", marginTop: 6, lineHeight: 1.5 }}>
+                    IP: <strong>{traceInfo.ip}</strong> • Colo: <strong>{traceInfo.colo}</strong> ({traceInfo.loc}) • RTT:{" "}
+                    <strong>{traceInfo.rttMs} ms</strong>
+                    <br />
+                    Proto: {traceInfo.http} • TLS: {traceInfo.tls}
+                  </div>
+                )
+              ) : (
+                <div className="nt-panel-desc" style={{ marginTop: 6 }}>
+                  Tekan <strong>Ambil Trace</strong> untuk melihat IP publik, kode PoP/Colo, dan protokol koneksi.
+                </div>
+              )}
+            </div>
+
+            <div className="nt-stat-box" style={{ marginTop: 10, textAlign: "left" }}>
+              <strong style={{ fontSize: "0.88rem", color: "#1f1d1b" }}>
+                Kesiapan Resolusi Video ({latestMbps} Mbps)
+              </strong>
+              <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                {videoLadder.map((v) => {
+                  const ready = latestMbps >= v.minMbps;
+                  return (
+                    <span
+                      key={v.label}
+                      className="nt-chip-soft"
+                      style={{
+                        backgroundColor: ready ? "#e8f5e9" : "#f5f0ea",
+                        color: ready ? "#1b5e20" : "#5c5752",
+                      }}
+                    >
+                      {v.label} (≥{v.minMbps}M): {ready ? "Siap" : "Perlu ↑"}
+                    </span>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
