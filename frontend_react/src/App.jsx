@@ -24,6 +24,7 @@ import QuickMenuModal from "./components/QuickMenuModal";
 import PacketLogModal from "./components/PacketLogModal";
 import HistoryPanel from "./components/HistoryPanel";
 import VideoTestPage from "./components/VideoTestPage";
+import MonitorPaketView from "./components/MonitorPaketView";
 import {
   measurePingJitterLive,
   streamDownloadRealtime,
@@ -509,7 +510,9 @@ export default function App() {
 
       {view === "video" && <VideoTestPage onSaveResult={handleSaveVideoResult} />}
 
-      {view !== "home" && view !== "video" && (
+      {view === "monitor" && <MonitorPaketView onSaveResult={handleSaveMonitorResult} />}
+
+      {view !== "home" && view !== "video" && view !== "monitor" && (
         <div className="ir-sheet-card" style={{ marginTop: 0 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 }}>
             <h2 className="nt-panel-title">
