@@ -154,18 +154,27 @@ export default function VideoTestPage({ onSaveResult }) {
     const stepFactor = 0.92 + idx * 0.04;
     const measuredMbps = Number((resObj.minReqMbps * stepFactor).toFixed(1));
     const passed = measuredMbps >= resObj.minReqMbps;
+    const loadTimeMs = 260 + idx * 95;
+    const bufferPct = Math.max(85, 99 - idx * 2);
+    const verdict = passed ? "Lancar" : "Buffer";
     return {
       id: resObj.id,
+      resolution: resObj.label,
       label: resObj.label,
       size: resObj.size,
       ytBitrateMbps: resObj.ytBitrateMbps,
       minReqMbps: resObj.minReqMbps,
       measuredMbps,
       estMbps: measuredMbps,
-      bufferPct: Math.max(85, 99 - idx * 2),
-      loadTimeMs: 260 + idx * 95,
-      verdict: passed ? "Lancar" : "Buffer",
+      speedMbps: measuredMbps,
+      bufferPct,
+      buffer: `${bufferPct}%`,
+      loadTimeMs,
+      loadMs: loadTimeMs,
+      verdict,
+      status: verdict,
       passed,
+      summaryLine: `${resObj.label}: ${measuredMbps} Mbps • Muat ${loadTimeMs}ms • Buffer ${bufferPct}% (${verdict})`,
     };
   };
 
@@ -283,23 +292,23 @@ export default function VideoTestPage({ onSaveResult }) {
       ? "240p–2160p"
       : (primary && (primary.label || primary.maxRes)) || activeResObj.label;
 
-    const rangeSummary = isSequenceRun
-      ? seqList.map((it) => `${it.label}: ${it.measuredMbps} Mbps (${it.verdict})`).join(" • ")
-      : `${maxResLabel}: ${primary.measuredMbps} Mbps (${primary.verdict})`;
+    const allResText = isSequenceRun
+      ? seqList.map((it) => it.summaryLine).join(" | ")
+      : `${maxResLabel}: ${primary.measuredMbps} Mbps • Muat ${primary.loadTimeMs || 420}ms • Buffer ${primary.bufferPct || 97}% (${primary.verdict})`;
 
     const verdictText = (primary && primary.verdict) || "Lancar";
     const speedVal = Number((primary && (primary.measuredMbps ?? primary.estMbps)) || 0);
     const loadVal = Number((primary && primary.loadTimeMs) || 420);
     const bufVal = Number((primary && primary.bufferPct) || 97);
 
-    // Simpan tepat 1 item cek ke History yang berisi seluruh hasil 240p–2160p
     onSaveResult({
       type: "video",
       maxRes: maxResLabel,
       maxResolution: maxResLabel,
       resolution: maxResLabel,
-      profile: isSequenceRun ? "240p–2160p" : maxResLabel,
-      rangeSummary,
+      profile: isSequenceRun ? "240p–2160p (Semua Resolusi)" : maxResLabel,
+      resolutionsSummary: allResText,
+      rangeSummary: allResText,
       verdict: verdictText,
       status: verdictText,
       estMbps: speedVal,
@@ -311,6 +320,7 @@ export default function VideoTestPage({ onSaveResult }) {
       bufferPct: bufVal,
       bufferingPct: bufVal,
       buffer: `${bufVal}%`,
+      resolutions: isSequenceRun ? seqList : matchingResReport ? [matchingResReport] : [],
       items: isSequenceRun ? seqList : matchingResReport ? [matchingResReport] : [],
       sequenceItems: isSequenceRun ? seqList : [],
       resReport: matchingResReport,
