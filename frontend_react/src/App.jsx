@@ -536,8 +536,27 @@ export default function App() {
         <MonitorPaketSlotPas onSaveResult={handleSaveMonitorSlotPas} onSaveHistory={handleSaveMonitorSlotPas} />
       )}
       {view === "history" && (
-        <HistoryPanel />
+        <HistoryPanel history={history} monitorHistory={monitorHistory} videoHistory={videoHistory} />
       )}
+
+      
+      <nav className="ir-dock-nav" aria-label="Navigasi">
+        <button type="button" className={`ir-dock-item ${view === "home" ? "active" : ""}`} onClick={() => selectTab("home")} title="Kecepatan">
+          <Gauge size={20} />
+        </button>
+        <button type="button" className={`ir-dock-item ${view === "video" ? "active" : ""}`} onClick={() => selectTab("video")} title="Test Video">
+          <Video size={20} />
+        </button>
+        <button type="button" className="ir-dock-item ir-dock-center" onClick={() => setMenuOpen(true)} title="Menu Cepat">
+          <LayoutGrid size={20} />
+        </button>
+        <button type="button" className={`ir-dock-item ${view === "monitor" ? "active" : ""}`} onClick={() => selectTab("monitor")} title="Monitor Paket">
+          <Activity size={20} />
+        </button>
+        <button type="button" className={`ir-dock-item ${view === "history" ? "active" : ""}`} onClick={() => selectTab("history")} title="History">
+          <History size={20} />
+        </button>
+      </nav>
 
       <QuickMenuModal
         open={menuOpen}
