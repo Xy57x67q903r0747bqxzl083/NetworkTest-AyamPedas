@@ -161,6 +161,7 @@ export default function VideoTestPage({ onSaveResult }) {
       ytBitrateMbps: resObj.ytBitrateMbps,
       minReqMbps: resObj.minReqMbps,
       measuredMbps,
+      estMbps: measuredMbps,
       bufferPct: Math.max(85, 99 - idx * 2),
       loadTimeMs: 260 + idx * 95,
       verdict: passed ? "Lancar" : "Buffer",
@@ -217,6 +218,7 @@ export default function VideoTestPage({ onSaveResult }) {
           loadTimeMs: topItem.loadTimeMs,
           bufferPct: topItem.bufferPct,
           measuredMbps: topItem.measuredMbps,
+          estMbps: topItem.measuredMbps,
           checkedAt,
         });
         setPhase("done");
@@ -258,6 +260,8 @@ export default function VideoTestPage({ onSaveResult }) {
         ytBitrateMbps: finalTarget.ytBitrateMbps,
         minReqMbps: finalTarget.minReqMbps,
         measuredMbps,
+        estMbps: measuredMbps,
+        loadTimeMs: 420,
         bufferPct: 97,
         checkedAt,
       });
@@ -275,27 +279,30 @@ export default function VideoTestPage({ onSaveResult }) {
       (report && report.maxRes) ||
       (matchingResReport && matchingResReport.label) ||
       activeResObj.label;
-    const verdictText =
-      (primary && primary.verdict) || "Lancar";
-    const speedVal =
-      (primary && primary.measuredMbps) || 0;
-    const loadVal =
-      (report && report.loadTimeMs) || 420;
-    const bufVal =
-      (primary && primary.bufferPct) || 97;
+    const verdictText = (primary && primary.verdict) || "Lancar";
+    const speedVal = Number((primary && (primary.measuredMbps ?? primary.estMbps)) || 0);
+    const loadVal = Number((report && report.loadTimeMs) || (primary && primary.loadTimeMs) || 420);
+    const bufVal = Number((primary && primary.bufferPct) || 97);
+    const profileLabel = seqList.length > 0 ? "240p–2160p" : maxResLabel;
 
     if (typeof onSaveResult === "function") {
       onSaveResult({
         type: "video",
-        title: `Test Video • ${maxResLabel} (${verdictText})`,
         maxRes: maxResLabel,
+        maxResolution: maxResLabel,
         resolution: maxResLabel,
-        profile: seqList.length > 0 ? "240p–2160p" : maxResLabel,
+        profile: profileLabel,
         verdict: verdictText,
+        status: verdictText,
         estMbps: speedVal,
+        estimatedMbps: speedVal,
         measuredMbps: speedVal,
+        speedMbps: speedVal,
         loadTimeMs: loadVal,
+        loadMs: loadVal,
         bufferPct: bufVal,
+        bufferingPct: bufVal,
+        buffer: `${bufVal}%`,
         items: seqList,
         sequenceItems: seqList,
         resReport: matchingResReport,
@@ -338,7 +345,6 @@ export default function VideoTestPage({ onSaveResult }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      {/* Kartu gelap atas: TEST VIDEO */}
       <div
         style={{
           background: "#161312",
@@ -472,7 +478,6 @@ export default function VideoTestPage({ onSaveResult }) {
         </div>
       </div>
 
-      {/* Kartu putih bawah: Kontrol, Resolusi & Hasil Test */}
       <div
         className="ir-card"
         style={{
@@ -637,7 +642,6 @@ export default function VideoTestPage({ onSaveResult }) {
           })}
         </div>
 
-        {/* Panel Hasil Uji Video */}
         {(sequenceItems.length > 0 || matchingResReport) && (
           <div
             style={{
