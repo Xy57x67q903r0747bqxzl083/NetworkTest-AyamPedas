@@ -269,46 +269,58 @@ export default function VideoTestPage({ onSaveResult }) {
     }, 650);
   };
 
+  const buildHistoryPayload = (item, indexOffset = 0, fullItems = []) => {
+    const resLabel = item.label || item.maxRes || activeResObj.label;
+    const verdictText = item.verdict || "Lancar";
+    const speedVal = Number(item.measuredMbps ?? item.estMbps ?? 0);
+    const loadVal = Number(item.loadTimeMs ?? 420);
+    const bufVal = Number(item.bufferPct ?? 97);
+    const ts = new Date(Date.now() + indexOffset).toISOString();
+
+    return {
+      type: "video",
+      maxRes: resLabel,
+      maxResolution: resLabel,
+      resolution: resLabel,
+      profile: resLabel,
+      verdict: verdictText,
+      status: verdictText,
+      estMbps: speedVal,
+      estimatedMbps: speedVal,
+      measuredMbps: speedVal,
+      speedMbps: speedVal,
+      loadTimeMs: loadVal,
+      loadMs: loadVal,
+      bufferPct: bufVal,
+      bufferingPct: bufVal,
+      buffer: `${bufVal}%`,
+      items: fullItems,
+      sequenceItems: fullItems,
+      createdAt: ts,
+    };
+  };
+
   const handleSave = () => {
     if (!report && !matchingResReport) return;
+    if (typeof onSaveResult !== "function") return;
+
     setSavedNotice(true);
 
-    const primary = matchingResReport || report;
-    const seqList = report && Array.isArray(report.items) ? report.items : [];
-    const maxResLabel =
-      (report && report.maxRes) ||
-      (matchingResReport && matchingResReport.label) ||
-      activeResObj.label;
-    const verdictText = (primary && primary.verdict) || "Lancar";
-    const speedVal = Number((primary && (primary.measuredMbps ?? primary.estMbps)) || 0);
-    const loadVal = Number((report && report.loadTimeMs) || (primary && primary.loadTimeMs) || 420);
-    const bufVal = Number((primary && primary.bufferPct) || 97);
-    const profileLabel = seqList.length > 0 ? "240p–2160p" : maxResLabel;
-
-    if (typeof onSaveResult === "function") {
-      onSaveResult({
-        type: "video",
-        maxRes: maxResLabel,
-        maxResolution: maxResLabel,
-        resolution: maxResLabel,
-        profile: profileLabel,
-        verdict: verdictText,
-        status: verdictText,
-        estMbps: speedVal,
-        estimatedMbps: speedVal,
-        measuredMbps: speedVal,
-        speedMbps: speedVal,
-        loadTimeMs: loadVal,
-        loadMs: loadVal,
-        bufferPct: bufVal,
-        bufferingPct: bufVal,
-        buffer: `${bufVal}%`,
-        items: seqList,
-        sequenceItems: seqList,
-        resReport: matchingResReport,
-        report: report,
-        createdAt: new Date().toISOString(),
+    if (report && Array.isArray(report.items) && report.items.length > 0) {
+      // Simpan setiap resolusi dari 240p sampai 2160p ke History agar tidak hanya 2160p saja
+      report.items.forEach((item, idx) => {
+        onSaveResult(buildHistoryPayload(item, idx, report.items));
       });
+      return;
+    }
+
+    if (matchingResReport) {
+      onSaveResult(buildHistoryPayload(matchingResReport, 0, [matchingResReport]));
+      return;
+    }
+
+    if (report) {
+      onSaveResult(buildHistoryPayload(report, 0, []));
     }
   };
 
