@@ -322,14 +322,19 @@ export default function VideoTestPage({ onSaveResult }) {
     const verdictText = (primary && primary.verdict) || "Lancar";
     const speedVal = Number((primary && (primary.measuredMbps ?? primary.estMbps)) || 0);
     const loadVal = Number((primary && primary.loadTimeMs) || 420);
-    const bufVal = Number((primary && primary.bufferPct) || 97);
+    const bufVal = Number((primary && primary.bufferPct) || 0);
+    const profileText = isSequenceRun ? "240p–2160p (Semua Resolusi)" : maxResLabel;
 
     onSaveResult({
       type: "video",
       maxRes: maxResLabel,
       maxResolution: maxResLabel,
       resolution: maxResLabel,
-      profile: isSequenceRun ? "240p–2160p (Semua Resolusi)" : maxResLabel,
+      tierLabel: verdictText,
+      profile: profileText,
+      profileLabel: profileText,
+      loadMs: loadVal,
+      bufPct: `${bufVal}%`,
       resolutionsSummary: allResText,
       rangeSummary: allResText,
       verdict: verdictText,
