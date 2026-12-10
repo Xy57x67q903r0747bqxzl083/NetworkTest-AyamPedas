@@ -215,23 +215,32 @@ export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
     const minRtt = rtts.length > 0 ? Math.min(...rtts) : null;
     const maxRtt = rtts.length > 0 ? Math.max(...rtts) : null;
 
+    const statusLabel =
+      lostPackets === 0 ? "Stabil" : Number(lossPctText) <= 10 ? "Cukup" : "Loss Tinggi";
+
     const resultItem = {
       id: `pkt-${Date.now()}`,
       type: "monitor",
       script: selectedScript,
+      scriptLabel: selectedScript,
       networkTag: "Internet Rakyat",
       checkedDateIso: dt.checkedDateIso,
       checkedDate: dt.checkedDate,
       startedAt: startedAtRef.current || dt.checkedAt,
       checkedAt: dt.checkedAt,
       total: totalPackets,
+      totalPackets,
       ok: sentPackets,
+      sentPackets,
       loss: lostPackets,
+      lostPackets,
       lossPct: Number(lossPctText),
+      lossText: `${lossPctText}%`,
       avgMs: avgRtt,
       minMs: minRtt,
       maxMs: maxRtt,
-      verdict: lostPackets > 0 ? "Ada Loss" : "Stabil",
+      verdict: statusLabel,
+      status: statusLabel,
       lastDetail: logs[0] || `Total ${totalPackets} paket • Loss ${lossPctText}%`,
       logs: [...logs],
     };
