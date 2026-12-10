@@ -23,6 +23,7 @@ import SpeedDialHero from "./components/SpeedDialHero";
 import QuickMenuModal from "./components/QuickMenuModal";
 import PacketLogModal from "./components/PacketLogModal";
 import HistoryPanel from "./components/HistoryPanel";
+import HistoryHubV2 from "./components/HistoryHubV2";
 import MonitorPaketSlotPas from "./components/MonitorPaketSlotPas";
 import VideoTestPage from "./components/VideoTestPage";
 import {
@@ -561,7 +562,7 @@ export default function App() {
         <MonitorPaketSlotPas onSaveResult={handleSaveMonitorSlotPas} onSaveHistory={handleSaveMonitorSlotPas} />
       )}
       {view === "history" && (
-        <HistoryPanel speedHistory={history} monitorHistory={monitorHistory} videoHistory={videoHistory} />
+        <HistoryHubV2 speedHistory={history} monitorHistory={monitorHistory} videoHistory={videoHistory} />
       )}
 
       
