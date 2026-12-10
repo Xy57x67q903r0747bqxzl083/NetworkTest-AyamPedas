@@ -1,3 +1,12 @@
+function formatSpeedLine(dl, ul, includeLabels = true) {
+  const dVal = dl !== null && dl !== undefined ? `${dl} Mbps` : "- Mbps";
+  const uVal = ul !== null && ul !== undefined ? `${ul} Mbps` : "- Mbps";
+  if (includeLabels) {
+    return `Download: ${dVal} • Upload: ${uVal}`;
+  }
+  return `${dVal} ↓ • ${uVal} ↑`;
+}
+
 import React, { useMemo, useState } from "react";
 import { Download, Trash2, CheckSquare, Square, Eye, X, Search, Clock } from "lucide-react";
 
