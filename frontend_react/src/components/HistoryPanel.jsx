@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { MonitorDetailModal } from "./HistoryMonitorViewer";
 import {
   Calendar,
   Check,
@@ -862,6 +863,11 @@ export default function HistoryPanel({
           </div>
         </div>
       )}
+          <MonitorDetailModal
+        item={activeMonitorDetail}
+        onClose={() => setActiveMonitorDetail(null)}
+      />
     </div>
-  );
+  
+);
 }
