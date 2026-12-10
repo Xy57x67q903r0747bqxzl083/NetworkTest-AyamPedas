@@ -1,131 +1,228 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Play, BookmarkPlus, RotateCcw, ExternalLink } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Play, Square, RotateCcw, Save, Activity } from "lucide-react";
 
-const MONITOR_SCRIPTS = [
-  { id: "run_all_monitor.py", label: "run_all_monitor.py", targetHost: "8.8.8.8 & 1.1.1.1" },
-  { id: "ping_gateway.py", label: "ping_gateway.py", targetHost: "192.168.1.1" },
-  { id: "dns_loss_check.py", label: "dns_loss_check.py", targetHost: "1.1.1.1" },
+const LIVE_STORAGE_KEY = "ir_monitor_slot_pas_live_v1";
+
+const SCRIPTS = [
+  { id: "run_all_monitor.py", label: "run_all_monitor.py", intervalMs: 1000 },
+  { id: "gateway_monitor.py", label: "gateway_monitor.py", intervalMs: 1200 },
+  { id: "dns_monitor.py", label: "dns_monitor.py", intervalMs: 1500 },
 ];
 
-export default function PacketMonitorPage({ onSaveResult }) {
-  const intervalRef = useRef(null);
+function readLiveState() {
+  try {
+    if (
+      typeof window !== "undefined" &&
+      window.__MONITOR_SLOT_PAS_LIVE__ &&
+      typeof window.__MONITOR_SLOT_PAS_LIVE__ === "object"
+    ) {
+      return window.__MONITOR_SLOT_PAS_LIVE__;
+    }
+    const raw = window.localStorage.getItem(LIVE_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === "object") {
+      window.__MONITOR_SLOT_PAS_LIVE__ = parsed;
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
 
-  const [selectedScript, setSelectedScript] = useState(MONITOR_SCRIPTS[0].id);
-  const [isRunning, setIsRunning] = useState(false);
-  const [totalPackets, setTotalPackets] = useState(0);
-  const [sentPackets, setSentPackets] = useState(0);
-  const [lostPackets, setLostPackets] = useState(0);
-  const [logs, setLogs] = useState([]);
-  const [savedNotice, setSavedNotice] = useState(false);
+function writeLiveState(payload) {
+  try {
+    window.__MONITOR_SLOT_PAS_LIVE__ = payload;
+    window.localStorage.setItem(LIVE_STORAGE_KEY, JSON.stringify(payload));
+  } catch {}
+}
 
-  const lossPct =
-    totalPackets > 0 ? ((lostPackets / totalPackets) * 100).toFixed(1) : "0.0";
+function getNowInfo() {
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return {
+    checkedDateIso: `${yyyy}-${mm}-${dd}`,
+    checkedDate: `${dd}/${mm}/${yyyy}`,
+    checkedAt: now.toLocaleTimeString("id-ID", { hour12: false }),
+  };
+}
 
-  const hasResult = totalPackets > 0 || logs.length > 0;
+export default function PacketMonitorPage({ onSaveResult, onSaveHistory }) {
+  const initial = useMemo(() => readLiveState(), []);
+  const timerRef = useRef(null);
+  const sessionTokenRef = useRef(null);
+  const startedAtRef = useRef(initial?.startedAt || null);
+  const rttsRef = useRef(Array.isArray(initial?.rtts) ? [...initial.rtts] : []);
 
-  const stopTimer = () => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
+  const [script, setScript] = useState(
+    initial?.script && SCRIPTS.some((s) => s.id === initial.script)
+      ? initial.script
+      : SCRIPTS[0].id
+  );
+  const [running, setRunning] = useState(false);
+  const [total, setTotal] = useState(Number(initial?.total || 0));
+  const [okCount, setOkCount] = useState(Number(initial?.okCount || 0));
+  const [lossCount, setLossCount] = useState(Number(initial?.lossCount || 0));
+  const [logs, setLogs] = useState(Array.isArray(initial?.logs) ? initial.logs : []);
+  const [saved, setSaved] = useState(Boolean(initial?.saved));
+
+  const lossPct = total > 0 ? ((lossCount / total) * 100).toFixed(1) : "0.0";
+
+  useEffect(() => {
+    writeLiveState({
+      script,
+      total,
+      okCount,
+      lossCount,
+      logs,
+      saved,
+      startedAt: startedAtRef.current,
+      rtts: rttsRef.current,
+    });
+  }, [script, total, okCount, lossCount, logs, saved]);
+
+  const clearLoop = () => {
+    sessionTokenRef.current = null;
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
     }
   };
 
   useEffect(() => {
-    return () => stopTimer();
+    return () => clearLoop();
   }, []);
 
-  const handleStartMonitor = () => {
-    if (isRunning) return;
-    stopTimer();
-
-    const scriptObj =
-      MONITOR_SCRIPTS.find((s) => s.id === selectedScript) || MONITOR_SCRIPTS[0];
-
-    setSavedNotice(false);
-    setIsRunning(true);
-    setTotalPackets(0);
-    setSentPackets(0);
-    setLostPackets(0);
-    setLogs([
-      `[${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}] Menjalankan ${scriptObj.label} (${scriptObj.targetHost})...`,
-    ]);
-
-    let step = 0;
-    const maxSteps = 10;
-    let total = 0;
-    let sent = 0;
-    let lost = 0;
-
-    intervalRef.current = setInterval(() => {
-      step += 1;
-      total += 1;
-
-      const isLoss = step % 5 === 0;
-      if (isLoss) {
-        lost += 1;
-      } else {
-        sent += 1;
-      }
-
-      const rtt = isLoss ? "timeout" : `${(18 + ((step * 7) % 24))}ms`;
-      const timeStr = new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      });
-
-      const line = isLoss
-        ? `[${timeStr}] Paket #${step} ke ${scriptObj.targetHost}: Request timed out (loss)`
-        : `[${timeStr}] Paket #${step} dari ${scriptObj.targetHost}: icmp_seq=${step} time=${rtt}`;
-
-      setTotalPackets(total);
-      setSentPackets(sent);
-      setLostPackets(lost);
-      setLogs((prev) => [...prev, line]);
-
-      if (step >= maxSteps) {
-        stopTimer();
-        setIsRunning(false);
-        setLogs((prev) => [
-          ...prev,
-          `[${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}] Selesai: ${sent}/${total} paket diterima, ${lost} hilang (${((lost / total) * 100).toFixed(1)}% loss).`,
-        ]);
-      }
-    }, 550);
+  const handleStop = () => {
+    clearLoop();
+    setRunning(false);
   };
 
-  const handleResetMonitor = () => {
-    stopTimer();
-    setIsRunning(false);
-    setTotalPackets(0);
-    setSentPackets(0);
-    setLostPackets(0);
-    setLogs([]);
-    setSavedNotice(false);
-  };
+  const handleStart = () => {
+    if (running) return;
+    clearLoop();
 
-  const handleSaveResult = () => {
-    if (!hasResult || isRunning) return;
-    setSavedNotice(true);
+    const token = `sess-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    sessionTokenRef.current = token;
+    const selected = SCRIPTS.find((s) => s.id === script) || SCRIPTS[0];
+    const startInfo = getNowInfo();
 
-    const now = new Date();
-    const verdict = Number(lossPct) === 0 ? "Stabil" : Number(lossPct) <= 10 ? "Cukup" : "Loss Tinggi";
-
-    if (typeof onSaveResult === "function") {
-      onSaveResult({
-        type: "monitor",
-        script: selectedScript,
-        totalPackets,
-        sentPackets,
-        lostPackets,
-        lossPct: Number(lossPct),
-        lossText: `${lossPct}%`,
-        verdict,
-        status: verdict,
-        logs,
-        createdAt: now.toISOString(),
-      });
+    if (!startedAtRef.current) {
+      startedAtRef.current = startInfo.checkedAt;
     }
+
+    setSaved(false);
+    setRunning(true);
+    setLogs((prev) => {
+      if (prev.length > 0) return prev;
+      return [`[${startInfo.checkedAt}] ${selected.id} Memulai monitor...`];
+    });
+
+    let seq = total;
+    let ok = okCount;
+    let loss = lossCount;
+
+    timerRef.current = setInterval(async () => {
+      if (sessionTokenRef.current !== token) return;
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2200);
+      const t0 = performance.now();
+      let success = true;
+
+      try {
+        await fetch(`https://1.1.1.1/cdn-cgi/trace?_=${Date.now()}`, {
+          mode: "no-cors",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+      } catch {
+        success = false;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+
+      if (sessionTokenRef.current !== token) return;
+
+      const rtt = Math.max(1, Math.round(performance.now() - t0));
+      seq += 1;
+      if (success) {
+        ok += 1;
+        rttsRef.current.push(rtt);
+      } else {
+        loss += 1;
+      }
+
+      const currentLossPct = seq > 0 ? ((loss / seq) * 100).toFixed(1) : "0.0";
+      const nowInfo = getNowInfo();
+      const statusText = success ? `${rtt}ms` : "LOSS/TIMEOUT";
+      const line = `[${nowInfo.checkedAt}] ${selected.id} #${seq} ${statusText} (Loss ${currentLossPct}%)`;
+
+      setTotal(seq);
+      setOkCount(ok);
+      setLossCount(loss);
+      setLogs((prev) => [line, ...prev].slice(0, 120));
+    }, selected.intervalMs);
+  };
+
+  const handleReset = () => {
+    clearLoop();
+    startedAtRef.current = null;
+    rttsRef.current = [];
+    setRunning(false);
+    setTotal(0);
+    setOkCount(0);
+    setLossCount(0);
+    setLogs([]);
+    setSaved(false);
+    writeLiveState({
+      script,
+      total: 0,
+      okCount: 0,
+      lossCount: 0,
+      logs: [],
+      saved: false,
+      startedAt: null,
+      rtts: [],
+    });
+  };
+
+  const handleSave = () => {
+    if ((total === 0 && logs.length === 0) || saved) return;
+
+    const nowInfo = getNowInfo();
+    const rtts = rttsRef.current;
+    const avgMs =
+      rtts.length > 0
+        ? Math.round(rtts.reduce((sum, val) => sum + val, 0) / rtts.length)
+        : null;
+    const minMs = rtts.length > 0 ? Math.min(...rtts) : null;
+    const maxMs = rtts.length > 0 ? Math.max(...rtts) : null;
+
+    const record = {
+      id: Date.now(),
+      type: "monitor",
+      script,
+      networkTag: "Internet Rakyat",
+      checkedDateIso: nowInfo.checkedDateIso,
+      checkedDate: nowInfo.checkedDate,
+      startedAt: startedAtRef.current || nowInfo.checkedAt,
+      checkedAt: nowInfo.checkedAt,
+      total,
+      ok: okCount,
+      loss: lossCount,
+      lossPct,
+      avgMs,
+      minMs,
+      maxMs,
+      verdict: lossCount > 0 ? "Ada Loss" : "Stabil",
+      lastDetail: logs[0] || `Total ${total} paket • Loss ${lossPct}%`,
+      logs: [...logs],
+    };
+
+    if (typeof onSaveResult === "function") onSaveResult(record);
+    if (typeof onSaveHistory === "function") onSaveHistory(record);
+    setSaved(true);
   };
 
   return (
@@ -140,7 +237,6 @@ export default function PacketMonitorPage({ onSaveResult }) {
           border: "1px solid #e6dfd5",
         }}
       >
-        {/* Header */}
         <div
           style={{
             display: "flex",
@@ -150,228 +246,114 @@ export default function PacketMonitorPage({ onSaveResult }) {
             marginBottom: 12,
           }}
         >
-          <div style={{ fontWeight: 800, fontSize: "1.02rem", color: "#141210" }}>
-            Monitor Paket
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Activity size={18} color="#ff6b57" />
+            <h2 className="nt-panel-title" style={{ margin: 0 }}>
+              Monitor Paket
+            </h2>
           </div>
 
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <button
-              type="button"
-              onClick={handleResetMonitor}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                padding: "6px 10px",
-                borderRadius: 999,
-                border: "1px solid #dfd7cc",
-                background: "#ffffff",
-                color: "#141210",
-                fontSize: "0.74rem",
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
-            >
-              <RotateCcw size={13} />
-              Ulang
-            </button>
-
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                padding: "6px 11px",
-                borderRadius: 999,
-                border: "1px solid #dfd7cc",
-                background: "#ffffff",
-                color: "#141210",
-                fontSize: "0.74rem",
-                fontWeight: 700,
-              }}
-            >
-              <ExternalLink size={12} />
-              Buka ({logs.length})
-            </span>
-          </div>
-        </div>
-
-        {/* Dropdown Skrip */}
-        <div style={{ marginBottom: 12 }}>
-          <select
-            value={selectedScript}
-            disabled={isRunning}
-            onChange={(e) => setSelectedScript(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "11px 12px",
-              borderRadius: 12,
-              border: "1px solid #dfd7cc",
-              background: "#ffffff",
-              color: "#141210",
-              fontSize: "0.86rem",
-              fontWeight: 600,
-            }}
+          <button
+            type="button"
+            className="ir-pill-btn"
+            onClick={handleReset}
+            title="Ulangi sesi monitor"
           >
-            {MONITOR_SCRIPTS.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
+            <RotateCcw size={14} /> Ulang
+          </button>
         </div>
 
-        {/* Grid 4 Metrik */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-            gap: 10,
-            marginBottom: 14,
-          }}
+        <select
+          className="nt-select-light"
+          value={script}
+          disabled={running}
+          onChange={(e) => setScript(e.target.value)}
         >
-          <div
-            style={{
-              padding: "14px 10px",
-              borderRadius: 14,
-              border: "1px solid #ece5dc",
-              background: "#ffffff",
-              textAlign: "center",
-            }}
-          >
-            <div style={{ fontSize: "0.74rem", color: "#57524c", marginBottom: 6 }}>
-              Total Paket
-            </div>
-            <div style={{ fontSize: "1.1rem", fontWeight: 800, color: "#141210" }}>
-              {totalPackets}
+          {SCRIPTS.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+
+        <div className="nt-stats-grid" style={{ marginTop: 12 }}>
+          <div className="nt-stat-box">
+            <div className="nt-stat-label">Total Paket</div>
+            <div className="nt-stat-num">{total}</div>
+          </div>
+          <div className="nt-stat-box">
+            <div className="nt-stat-label">Paket Berjalan</div>
+            <div className="nt-stat-num">{okCount}</div>
+          </div>
+          <div className="nt-stat-box">
+            <div className="nt-stat-label">Paket Hilang</div>
+            <div
+              className="nt-stat-num"
+              style={{ color: lossCount > 0 ? "#b91c1c" : undefined }}
+            >
+              {lossCount}
             </div>
           </div>
-
-          <div
-            style={{
-              padding: "14px 10px",
-              borderRadius: 14,
-              border: "1px solid #ece5dc",
-              background: "#ffffff",
-              textAlign: "center",
-            }}
-          >
-            <div style={{ fontSize: "0.74rem", color: "#57524c", marginBottom: 6 }}>
-              Paket Berjalan
-            </div>
-            <div style={{ fontSize: "1.1rem", fontWeight: 800, color: "#141210" }}>
-              {sentPackets}
-            </div>
-          </div>
-
-          <div
-            style={{
-              padding: "14px 10px",
-              borderRadius: 14,
-              border: "1px solid #ece5dc",
-              background: "#ffffff",
-              textAlign: "center",
-            }}
-          >
-            <div style={{ fontSize: "0.74rem", color: "#57524c", marginBottom: 6 }}>
-              Paket Hilang
-            </div>
-            <div style={{ fontSize: "1.1rem", fontWeight: 800, color: "#141210" }}>
-              {lostPackets}
-            </div>
-          </div>
-
-          <div
-            style={{
-              padding: "14px 10px",
-              borderRadius: 14,
-              border: "1px solid #ece5dc",
-              background: "#ffffff",
-              textAlign: "center",
-            }}
-          >
-            <div style={{ fontSize: "0.74rem", color: "#57524c", marginBottom: 6 }}>
-              Persentase Loss
-            </div>
-            <div style={{ fontSize: "1.1rem", fontWeight: 800, color: "#141210" }}>
+          <div className="nt-stat-box">
+            <div className="nt-stat-label">Persentase Loss</div>
+            <div
+              className="nt-stat-num"
+              style={{ color: lossCount > 0 ? "#b91c1c" : undefined }}
+            >
               {lossPct}%
             </div>
           </div>
         </div>
 
-        {/* Tombol Mulai Monitor & Simpan */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
-          <button
-            type="button"
-            className="ir-primary-btn"
-            style={{
-              width: "100%",
-              justifyContent: "center",
-              padding: "12px 16px",
-              background: "#ff6b57",
-              color: "#ffffff",
-              border: "none",
-              borderRadius: 12,
-              fontWeight: 700,
-              fontSize: "0.88rem",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 8,
-              cursor: isRunning ? "not-allowed" : "pointer",
-              opacity: isRunning ? 0.7 : 1,
-            }}
-            onClick={handleStartMonitor}
-            disabled={isRunning}
-          >
-            <Play size={15} />
-            {isRunning ? "Sedang Memonitor..." : "Mulai Monitor"}
-          </button>
+        <button
+          type="button"
+          className="ir-primary-btn"
+          style={{ width: "100%", justifyContent: "center", padding: "12px 16px", marginTop: 12 }}
+          onClick={running ? handleStop : handleStart}
+        >
+          {running ? <Square size={15} /> : <Play size={15} />}
+          {running ? "Hentikan Monitor" : "Mulai Monitor"}
+        </button>
 
-          <button
-            type="button"
-            onClick={handleSaveResult}
-            disabled={!hasResult || isRunning}
-            style={{
-              width: "100%",
-              padding: "11px 16px",
-              borderRadius: 12,
-              border: "1px solid #dfd7cc",
-              background: hasResult && !isRunning ? "#ffffff" : "#f5f0e8",
-              color: hasResult && !isRunning ? "#141210" : "#8a8278",
-              fontWeight: 700,
-              fontSize: "0.84rem",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 8,
-              cursor: hasResult && !isRunning ? "pointer" : "not-allowed",
-            }}
-          >
-            <BookmarkPlus size={15} />
-            {savedNotice ? "Tersimpan ke History" : "Simpan Hasil Monitor"}
-          </button>
-        </div>
+        <button
+          type="button"
+          className="ir-pill-btn"
+          style={{ width: "100%", justifyContent: "center", padding: "10px 14px", marginTop: 8 }}
+          onClick={handleSave}
+          disabled={(total === 0 && logs.length === 0) || saved}
+        >
+          <Save size={14} />
+          {saved ? "Tersimpan ke History" : "Simpan Hasil"}
+        </button>
 
-        {/* Area Log */}
         <div
+          className="nt-log-box"
           style={{
-            padding: logs.length > 0 ? 12 : "14px 12px",
-            borderRadius: 14,
-            border: "1px solid #ece5dc",
-            background: "#fcfaf7",
-            color: logs.length > 0 ? "#141210" : "#57524c",
-            fontSize: "0.75rem",
-            lineHeight: 1.5,
-            textAlign: logs.length > 0 ? "left" : "center",
-            maxHeight: 180,
+            marginTop: 12,
+            minHeight: 160,
+            maxHeight: 240,
             overflowY: "auto",
-            fontFamily: logs.length > 0 ? "monospace" : "inherit",
           }}
         >
           {logs.length === 0 ? (
-            "Belum ada log."
+            <div style={{ textAlign: "center", color: "#6e675f", padding: "48px 0" }}>
+              Belum ada log.
+            </div>
           ) : (
-            logs.map((entry, idx) => <div key={idx}>{entry}</div>)
+            logs.map((line, idx) => {
+              const isLoss = line.includes("LOSS") || line.includes("TIMEOUT");
+              return (
+                <div
+                  key={`${idx}-${line.slice(0, 14)}`}
+                  style={{
+                    color: isLoss ? "#b91c1c" : undefined,
+                    fontWeight: isLoss ? 700 : 400,
+                  }}
+                >
+                  {line}
+                </div>
+              );
+            })
           )}
         </div>
       </div>
