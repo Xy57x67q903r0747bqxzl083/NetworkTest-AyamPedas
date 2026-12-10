@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Globe, Info, Terminal, X } from "lucide-react";
+import { Globe, Info, Activity, Terminal, X } from "lucide-react";
 
 const APP_NAME = "Network Test Ayam Pedas";
 const APP_VERSION = "0.0.1.0. r0029.26394719";
@@ -79,6 +79,29 @@ export function QuickMenuModal({ open, onClose }) {
           <button type="button" className="ir-pill-btn" onClick={onClose}>
             <X size={14} /> Tutup
           </button>
+        </div>
+
+        
+        <div className="ir-sheet-card" style={{ marginTop: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <strong style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.88rem" }}>
+              <Activity size={15} color="#ff6b57" /> Monitor Paket
+            </strong>
+            <button
+              type="button"
+              className="ir-pill-btn"
+              onClick={() => {
+                if (typeof onOpenMonitor === "function") onOpenMonitor();
+                else if (typeof onNavigate === "function") onNavigate("monitor");
+                if (typeof onClose === "function") onClose();
+              }}
+            >
+              Buka
+            </button>
+          </div>
+          <div className="nt-log-box" style={{ marginTop: 8, textAlign: "center" }}>
+            Buka halaman Monitor Paket
+          </div>
         </div>
 
         <div className="ir-sheet-card" style={{ marginTop: 12 }}>
