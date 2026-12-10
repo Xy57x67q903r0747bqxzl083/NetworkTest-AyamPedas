@@ -563,6 +563,7 @@ export default function App() {
         onClose={() => setMenuOpen(false)}
         onNavigate={selectTab}
         onOpenVideoTest={() => selectTab("video")}
+        onOpenMonitor={() => selectTab("monitor")}
       />
       <ServerPickerModal open={serverModal} selectedId={server.id} onClose={() => setServerModal(false)} onSelectServer={setServer} />
     </div>

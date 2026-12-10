@@ -3,6 +3,7 @@ import { Play, Square, BookmarkPlus, RotateCcw, Download, X } from "lucide-react
 import { checkNetworkReachable } from "../utils/networkCheck";
 
 const KEY_CADANGAN = "ir_monitor_slot_pas_v1";
+const KEY_LIVE = "ir_monitor_slot_pas_live_v1";
 const DAFTAR_SKRIP = ["run_all_monitor.py", "gateway_monitor.py", "dns_monitor.py"];
 
 function muatCadangan() {
@@ -24,6 +25,28 @@ function simpanCadangan(arr) {
   try {
     window.__MONITOR_SLOT_PAS_MEM__ = arr;
     window.localStorage.setItem(KEY_CADANGAN, JSON.stringify(arr));
+  } catch {}
+}
+
+function muatLive() {
+  try {
+    if (window.__MONITOR_SLOT_PAS_LIVE__ && typeof window.__MONITOR_SLOT_PAS_LIVE__ === "object") {
+      return window.__MONITOR_SLOT_PAS_LIVE__;
+    }
+    const raw = window.localStorage.getItem(KEY_LIVE);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && typeof parsed === "object") {
+      window.__MONITOR_SLOT_PAS_LIVE__ = parsed;
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function simpanLive(liveObj) {
+  try {
+    window.__MONITOR_SLOT_PAS_LIVE__ = liveObj;
+    window.localStorage.setItem(KEY_LIVE, JSON.stringify(liveObj));
   } catch {}
 }
 
@@ -52,22 +75,37 @@ function unduhTxt(item) {
 }
 
 export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
+  const initLive = muatLive();
   const timerRef = useRef(null);
   const sibukRef = useRef(false);
-  const rttRef = useRef([]);
+  const rttRef = useRef(Array.isArray(initLive?.rtts) ? [...initLive.rtts] : []);
 
-  const [script, setScript] = useState(DAFTAR_SKRIP[0]);
+  const [script, setScript] = useState(
+    initLive?.script && DAFTAR_SKRIP.includes(initLive.script) ? initLive.script : DAFTAR_SKRIP[0]
+  );
   const [running, setRunning] = useState(false);
-  const [total, setTotal] = useState(0);
-  const [okCount, setOkCount] = useState(0);
-  const [lossCount, setLossCount] = useState(0);
-  const [logs, setLogs] = useState([]);
-  const [saved, setSaved] = useState(false);
+  const [total, setTotal] = useState(Number(initLive?.total || 0));
+  const [okCount, setOkCount] = useState(Number(initLive?.okCount || 0));
+  const [lossCount, setLossCount] = useState(Number(initLive?.lossCount || 0));
+  const [logs, setLogs] = useState(Array.isArray(initLive?.logs) ? initLive.logs : []);
+  const [saved, setSaved] = useState(Boolean(initLive?.saved));
   const [riwayat, setRiwayat] = useState(() => muatCadangan());
   const [detail, setDetail] = useState(null);
 
   const lossPct = total > 0 ? ((lossCount / total) * 100).toFixed(1) : "0.0";
   const bisaSimpan = total > 0 || logs.length > 0;
+
+  useEffect(() => {
+    simpanLive({
+      script,
+      total,
+      okCount,
+      lossCount,
+      logs,
+      saved,
+      rtts: rttRef.current,
+    });
+  }, [script, total, okCount, lossCount, logs, saved]);
 
   const stopTimer = () => {
     if (timerRef.current) {
@@ -96,7 +134,9 @@ export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
     setTotal(0);
     setOkCount(0);
     setLossCount(0);
-    setLogs([`[${jamNow()}] ${script} Memulai monitor...`]);
+    const initialLogs = [`[${jamNow()}] ${script} Memulai monitor...`];
+    setLogs(initialLogs);
+    simpanLive({ script, total: 0, okCount: 0, lossCount: 0, logs: initialLogs, saved: false, rtts: [] });
 
     let seq = 0;
     let tot = 0;
@@ -120,9 +160,15 @@ export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
       if (!online) {
         hilang += 1;
         const pct = ((hilang / tot) * 100).toFixed(1);
+        const nextLogs = [`[${jamNow()}] ${script} #${seq} OFFLINE / LOSS (Loss ${pct}%)`, ...logs];
         setTotal(tot);
         setLossCount(hilang);
-        setLogs((p) => [`[${jamNow()}] ${script} #${seq} OFFLINE / LOSS (Loss ${pct}%)`, ...p]);
+        setLogs((p) => {
+          const updated = [`[${jamNow()}] ${script} #${seq} OFFLINE / LOSS (Loss ${pct}%)`, ...p];
+          simpanLive({ script, total: tot, okCount: ok, lossCount: hilang, logs: updated, saved: false, rtts: rttRef.current });
+          return updated;
+        });
+        void nextLogs;
         stopTimer();
         setRunning(false);
         return;
@@ -133,7 +179,11 @@ export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
       const pct = ((hilang / tot) * 100).toFixed(1);
       setTotal(tot);
       setOkCount(ok);
-      setLogs((p) => [`[${jamNow()}] ${script} #${seq} ${ms}ms (Loss ${pct}%)`, ...p]);
+      setLogs((p) => {
+        const updated = [`[${jamNow()}] ${script} #${seq} ${ms}ms (Loss ${pct}%)`, ...p];
+        simpanLive({ script, total: tot, okCount: ok, lossCount: hilang, logs: updated, saved: false, rtts: rttRef.current });
+        return updated;
+      });
     }, 800);
   };
 
@@ -146,6 +196,7 @@ export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
     setLossCount(0);
     setLogs([]);
     setSaved(false);
+    simpanLive({ script, total: 0, okCount: 0, lossCount: 0, logs: [], saved: false, rtts: [] });
   };
 
   const simpan = () => {
@@ -176,6 +227,7 @@ export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
     simpanCadangan(next);
     setRiwayat(next);
     setSaved(true);
+    simpanLive({ script, total, okCount, lossCount, logs, saved: true, rtts });
 
     if (typeof onSaveResult === "function") {
       onSaveResult(item);
@@ -189,7 +241,7 @@ export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ padding: 16, background: "#fffaf5", color: "#141210", borderRadius: 24, border: "1px solid #e6dfd5" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <strong style={{ fontSize: "1rem" }}>Monitor Paket</strong>
+          <strong style={{ fontSize: "1rem", color: "#141210" }}>Monitor Paket</strong>
           <button
             type="button"
             onClick={ulang}
@@ -236,11 +288,11 @@ export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 14 }}>
           <div style={{ padding: 12, borderRadius: 14, border: "1px solid #ece5dc", background: "#ffffff", textAlign: "center" }}>
             <div style={{ fontSize: "0.74rem", color: "#57524c" }}>Total Paket</div>
-            <div style={{ fontSize: "1.1rem", fontWeight: 800 }}>{total}</div>
+            <div style={{ fontSize: "1.1rem", fontWeight: 800, color: "#141210" }}>{total}</div>
           </div>
           <div style={{ padding: 12, borderRadius: 14, border: "1px solid #ece5dc", background: "#ffffff", textAlign: "center" }}>
             <div style={{ fontSize: "0.74rem", color: "#57524c" }}>Paket Berjalan</div>
-            <div style={{ fontSize: "1.1rem", fontWeight: 800 }}>{okCount}</div>
+            <div style={{ fontSize: "1.1rem", fontWeight: 800, color: "#141210" }}>{okCount}</div>
           </div>
           <div style={{ padding: 12, borderRadius: 14, border: "1px solid #ece5dc", background: "#ffffff", textAlign: "center" }}>
             <div style={{ fontSize: "0.74rem", color: "#57524c" }}>Paket Hilang</div>
@@ -307,6 +359,7 @@ export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
             borderRadius: 14,
             border: "1px solid #ece5dc",
             background: "#fcfaf7",
+            color: "#141210",
             fontSize: "0.75rem",
             lineHeight: 1.5,
             maxHeight: 160,
@@ -319,13 +372,13 @@ export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
       </div>
 
       <div style={{ padding: 16, background: "#fffaf5", color: "#141210", borderRadius: 24, border: "1px solid #e6dfd5", display: "flex", flexDirection: "column", gap: 10 }}>
-        <strong style={{ fontSize: "0.94rem" }}>Riwayat Monitor ({riwayat.length})</strong>
+        <strong style={{ fontSize: "0.94rem", color: "#141210" }}>Riwayat Monitor ({riwayat.length})</strong>
         {riwayat.length === 0 ? (
           <div style={{ fontSize: "0.78rem", color: "#57524c", textAlign: "center" }}>Belum ada riwayat tersimpan.</div>
         ) : (
           riwayat.map((it) => (
             <div key={it.id} style={{ padding: 12, borderRadius: 14, background: "#ffffff", border: "1px solid #ece5dc", display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ fontSize: "0.74rem", fontWeight: 700 }}>
+              <div style={{ fontSize: "0.74rem", fontWeight: 700, color: "#141210" }}>
                 [MONITOR PAKET] {it.checkedDate} {it.checkedAt} • {it.script}
               </div>
               <div style={{ fontSize: "0.73rem", color: "#57524c" }}>
@@ -335,14 +388,35 @@ export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
                 <button
                   type="button"
                   onClick={() => setDetail(it)}
-                  style={{ padding: "6px 11px", borderRadius: 999, border: "1px solid #dfd7cc", background: "#fffaf5", fontSize: "0.72rem", fontWeight: 700, cursor: "pointer" }}
+                  style={{
+                    padding: "6px 11px",
+                    borderRadius: 999,
+                    border: "1px solid #dfd7cc",
+                    background: "#fffaf5",
+                    color: "#141210",
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
                 >
                   Detail
                 </button>
                 <button
                   type="button"
                   onClick={() => unduhTxt(it)}
-                  style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "6px 11px", borderRadius: 999, border: "none", background: "#ff6b57", color: "#fff", fontSize: "0.72rem", fontWeight: 700, cursor: "pointer" }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "6px 11px",
+                    borderRadius: 999,
+                    border: "none",
+                    background: "#ff6b57",
+                    color: "#ffffff",
+                    fontSize: "0.72rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
                 >
                   <Download size={12} />
                   Unduh .txt
@@ -363,17 +437,29 @@ export default function MonitorPaketSlotPas({ onSaveResult, onSaveHistory }) {
             style={{ width: "100%", maxWidth: 460, maxHeight: "82vh", background: "#fffaf5", color: "#141210", borderRadius: 20, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong>Detail Laporan</strong>
+              <strong style={{ color: "#141210" }}>Detail Laporan</strong>
               <button
                 type="button"
                 onClick={() => setDetail(null)}
-                style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "6px 10px", borderRadius: 999, border: "1px solid #dfd7cc", background: "#fff", fontSize: "0.74rem", fontWeight: 700, cursor: "pointer" }}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                  padding: "6px 10px",
+                  borderRadius: 999,
+                  border: "1px solid #dfd7cc",
+                  background: "#ffffff",
+                  color: "#141210",
+                  fontSize: "0.74rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
               >
                 <X size={14} />
                 Tutup
               </button>
             </div>
-            <pre style={{ flex: 1, overflowY: "auto", margin: 0, padding: 10, borderRadius: 12, border: "1px solid #ece5dc", background: "#fcfaf7", fontSize: "0.72rem", whiteSpace: "pre-wrap" }}>
+            <pre style={{ flex: 1, overflowY: "auto", margin: 0, padding: 10, borderRadius: 12, border: "1px solid #ece5dc", background: "#fcfaf7", color: "#141210", fontSize: "0.72rem", whiteSpace: "pre-wrap" }}>
               {formatTeks(detail)}
             </pre>
           </div>
