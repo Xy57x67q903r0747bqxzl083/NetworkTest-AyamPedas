@@ -1,3 +1,4 @@
+import AyamPedasLogo from "./components/AyamPedasLogo";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Activity,
