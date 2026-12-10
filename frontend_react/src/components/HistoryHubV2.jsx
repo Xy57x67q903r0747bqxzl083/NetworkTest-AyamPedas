@@ -1,20 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Download, Trash2, CheckSquare, Square, Eye, X, Search, Clock } from "lucide-react";
 
-const FORMAT_OPTIONS = [
-  { value: "png", label: "PNG (.png)" },
-  { value: "jpg", label: "JPG (.jpg)" },
-  { value: "pdf", label: "PDF (.pdf)" },
-  { value: "xml", label: "XML (.xml)" },
-  { value: "csv", label: "CSV (.csv)" },
-  { value: "json", label: "JSON (.json)" },
-  { value: "txt", label: "TXT (.txt)" },
-];
-
-const TRANSFER_MODES = [
-  { value: "with_dl_ul", label: "Dengan Download & Upload" },
-  { value: "without_dl_ul", label: "Tanpa Download & Upload" },
-];
+const FORMAT_LIST = ["png", "jpg", "pdf", "xml", "csv", "json", "txt"];
 
 function getItemKind(item) {
   if (!item || typeof item !== "object") return "speed";
@@ -66,7 +53,7 @@ function getMetrics(item, includeTransfer) {
   return { dl, ul, ping, jitter, loss, parts };
 }
 
-function sanitizeItemForExport(item, includeTransfer) {
+function sanitizeItem(item, includeTransfer) {
   const clone = { ...item };
   if (!includeTransfer) {
     ["download", "dl", "downloadMbps", "mbps1", "down", "upload", "ul", "uploadMbps", "mbps2", "up"].forEach(
@@ -192,8 +179,8 @@ export default function HistoryHubV2({
 }) {
   const [tab, setTab] = useState("all");
   const [query, setQuery] = useState("");
-  const [format, setFormat] = useState("png");
   const [transferMode, setTransferMode] = useState("with_dl_ul");
+  const [exportTarget, setExportTarget] = useState(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
   const [detailItem, setDetailItem] = useState(null);
@@ -230,16 +217,27 @@ export default function HistoryHubV2({
     });
   }, [allItems, tab, query]);
 
-  const exportItems = useMemo(() => {
+  const batchItems = useMemo(() => {
     if (selectedIds.length > 0) return filteredItems.filter((it) => selectedIds.includes(it._id));
     return filteredItems;
   }, [filteredItems, selectedIds]);
 
-  const buildPayload = (items) => {
+  const runExport = async (items, fmt) => {
+    if (!items || items.length === 0) return;
     const stamp = Date.now();
-    const cleanList = items.map((it) => sanitizeItemForExport(it, includeTransfer));
-    const prefix = items.length > 1 ? `riwayat_batch_${stamp}` : `riwayat_${stamp}`;
-    if (format === "xml") {
+    const isBatch = items.length > 1;
+    const prefix = isBatch ? `riwayat_batch_${stamp}` : `riwayat_${stamp}`;
+
+    if (fmt === "png" || fmt === "jpg") {
+      const mime = fmt === "jpg" ? "image/jpeg" : "image/png";
+      const blob = await renderImageBlob(items, includeTransfer, mime);
+      if (blob) triggerDownload(blob, `${prefix}.${fmt}`);
+      setExportTarget(null);
+      return;
+    }
+
+    const cleanList = items.map((it) => sanitizeItem(it, includeTransfer));
+    if (fmt === "xml") {
       const nodes = cleanList
         .map((it) => {
           const fields = Object.entries(it)
@@ -249,15 +247,18 @@ export default function HistoryHubV2({
           return `  <item>\n${fields}\n  </item>`;
         })
         .join("\n");
-      return {
-        blob: new Blob(
+      triggerDownload(
+        new Blob(
           [`<?xml version="1.0" encoding="UTF-8"?>\n<historyReport mode="${escapeXml(transferMode)}">\n${nodes}\n</historyReport>`],
           { type: "application/xml;charset=utf-8" }
         ),
-        filename: `${prefix}.xml`,
-      };
+        `${prefix}.xml`
+      );
+      setExportTarget(null);
+      return;
     }
-    if (format === "csv") {
+
+    if (fmt === "csv") {
       const headers = includeTransfer
         ? ["Judul", "Tanggal", "Jam", "Download (Mbps)", "Upload (Mbps)", "Detail"]
         : ["Judul", "Tanggal", "Jam", "Detail"];
@@ -268,39 +269,35 @@ export default function HistoryHubV2({
           : [getItemTitle(it), it.checkedDate || "", it.checkedAt || "", m.parts.join(" | ")];
       });
       const csv = [headers, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
-      return { blob: new Blob([csv], { type: "text/csv;charset=utf-8" }), filename: `${prefix}.csv` };
+      triggerDownload(new Blob([csv], { type: "text/csv;charset=utf-8" }), `${prefix}.csv`);
+      setExportTarget(null);
+      return;
     }
-    if (format === "json") {
-      return {
-        blob: new Blob([JSON.stringify(items.length > 1 ? cleanList : cleanList[0], null, 2)], {
+
+    if (fmt === "json") {
+      triggerDownload(
+        new Blob([JSON.stringify(isBatch ? cleanList : cleanList[0], null, 2)], {
           type: "application/json;charset=utf-8",
         }),
-        filename: `${prefix}.json`,
-      };
+        `${prefix}.json`
+      );
+      setExportTarget(null);
+      return;
     }
+
     const lines = [];
     items.forEach((it, idx) => {
       const m = getMetrics(it, includeTransfer);
-      lines.push(`${items.length > 1 ? `#${idx + 1} ` : ""}${getItemTitle(it)} (${it.checkedDate || ""} ${it.checkedAt || ""})`);
+      lines.push(`${isBatch ? `#${idx + 1} ` : ""}${getItemTitle(it)} (${it.checkedDate || ""} ${it.checkedAt || ""})`);
       lines.push(m.parts.join(" • ") || "Tanpa Download & Upload");
     });
-    if (format === "pdf") {
-      return { blob: buildPdfBlob(lines), filename: `${prefix}.pdf` };
-    }
-    return { blob: new Blob([lines.join("\n\n")], { type: "text/plain;charset=utf-8" }), filename: `${prefix}.txt` };
-  };
 
-  const handleExport = async (items) => {
-    if (!items || items.length === 0) return;
-    const stamp = Date.now();
-    if (format === "png" || format === "jpg") {
-      const mime = format === "jpg" ? "image/jpeg" : "image/png";
-      const blob = await renderImageBlob(items, includeTransfer, mime);
-      if (blob) triggerDownload(blob, `${items.length > 1 ? "riwayat_batch" : "riwayat"}_${stamp}.${format}`);
-      return;
+    if (fmt === "pdf") {
+      triggerDownload(buildPdfBlob(lines), `${prefix}.pdf`);
+    } else {
+      triggerDownload(new Blob([lines.join("\n\n")], { type: "text/plain;charset=utf-8" }), `${prefix}.txt`);
     }
-    const { blob, filename } = buildPayload(items);
-    triggerDownload(blob, filename);
+    setExportTarget(null);
   };
 
   const toggleSelect = (id) => {
@@ -313,8 +310,6 @@ export default function HistoryHubV2({
     setSelectedIds([]);
     setSelectMode(false);
   };
-
-  const formatUpper = format.toUpperCase();
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingBottom: 96 }}>
@@ -348,11 +343,11 @@ export default function HistoryHubV2({
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
         <button
           type="button"
-          onClick={() => handleExport(exportItems)}
-          disabled={exportItems.length === 0}
+          onClick={() => batchItems.length > 0 && setExportTarget(batchItems)}
+          disabled={batchItems.length === 0}
           style={{ padding: "10px 8px", borderRadius: 12, border: "1px solid #e5ddd2", background: "#fffaf5", color: "#141210", fontWeight: 700, fontSize: "0.75rem", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5 }}
         >
-          <Download size={14} /> Unduh ({exportItems.length})
+          <Download size={14} /> Unduh ({batchItems.length})
         </button>
 
         <button
@@ -371,30 +366,6 @@ export default function HistoryHubV2({
         >
           <Trash2 size={14} /> Hapus Semua
         </button>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, alignItems: "center" }}>
-        <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#141210" }}>Format Unduh:</div>
-        <select
-          value={format}
-          onChange={(e) => setFormat(e.target.value)}
-          style={{ padding: "9px 10px", borderRadius: 12, border: "1px solid #e5ddd2", background: "#ffffff", color: "#141210", fontWeight: 700, fontSize: "0.78rem" }}
-        >
-          {FORMAT_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>{opt.label}</option>
-          ))}
-        </select>
-
-        <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#141210" }}>Konten Speed:</div>
-        <select
-          value={transferMode}
-          onChange={(e) => setTransferMode(e.target.value)}
-          style={{ padding: "9px 10px", borderRadius: 12, border: "1px solid #e5ddd2", background: "#ffffff", color: "#141210", fontWeight: 700, fontSize: "0.76rem" }}
-        >
-          {TRANSFER_MODES.map((opt) => (
-            <option key={opt.value} value={opt.value}>{opt.label}</option>
-          ))}
-        </select>
       </div>
 
       <div style={{ position: "relative" }}>
@@ -429,10 +400,10 @@ export default function HistoryHubV2({
                 <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
                   <button
                     type="button"
-                    onClick={() => handleExport([it])}
+                    onClick={() => setExportTarget([it])}
                     style={{ padding: "7px 10px", borderRadius: 12, border: "1px solid #e5ddd2", background: "#ffffff", color: "#141210", fontWeight: 700, fontSize: "0.72rem", display: "inline-flex", alignItems: "center", gap: 4 }}
                   >
-                    <Download size={13} /> Unduh ({formatUpper})
+                    <Download size={13} /> Unduh
                   </button>
                   <button
                     type="button"
@@ -462,6 +433,83 @@ export default function HistoryHubV2({
         })
       )}
 
+      {exportTarget && (
+        <div
+          onClick={() => setExportTarget(null)}
+          style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: "100%", maxWidth: 400, background: "#fffaf5", color: "#141210", borderRadius: 20, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ fontSize: "0.92rem" }}>Pilih Unduhan ({exportTarget.length} data)</strong>
+              <button
+                type="button"
+                onClick={() => setExportTarget(null)}
+                style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "5px 10px", borderRadius: 999, border: "1px solid #dfd7cc", background: "#ffffff", color: "#141210", fontSize: "0.72rem", fontWeight: 700 }}
+              >
+                <X size={13} /> Tutup
+              </button>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => setTransferMode("with_dl_ul")}
+                style={{
+                  padding: "8px 10px",
+                  borderRadius: 12,
+                  border: includeTransfer ? "1.5px solid #ff6b57" : "1px solid #e5ddd2",
+                  background: includeTransfer ? "#fff2ef" : "#ffffff",
+                  color: includeTransfer ? "#e04b38" : "#141210",
+                  fontWeight: 700,
+                  fontSize: "0.72rem",
+                }}
+              >
+                Dengan Download & Upload
+              </button>
+              <button
+                type="button"
+                onClick={() => setTransferMode("without_dl_ul")}
+                style={{
+                  padding: "8px 10px",
+                  borderRadius: 12,
+                  border: !includeTransfer ? "1.5px solid #ff6b57" : "1px solid #e5ddd2",
+                  background: !includeTransfer ? "#fff2ef" : "#ffffff",
+                  color: !includeTransfer ? "#e04b38" : "#141210",
+                  fontWeight: 700,
+                  fontSize: "0.72rem",
+                }}
+              >
+                Tanpa Download & Upload
+              </button>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
+              {FORMAT_LIST.map((fmt) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  onClick={() => runExport(exportTarget, fmt)}
+                  style={{
+                    padding: "10px 6px",
+                    borderRadius: 12,
+                    border: "1px solid #e5ddd2",
+                    background: "#ffffff",
+                    color: "#141210",
+                    fontWeight: 800,
+                    fontSize: "0.75rem",
+                  }}
+                >
+                  {fmt.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {detailItem && (
         <div
           onClick={() => setDetailItem(null)}
@@ -482,7 +530,7 @@ export default function HistoryHubV2({
               </button>
             </div>
             <pre style={{ flex: 1, overflowY: "auto", margin: 0, padding: 10, borderRadius: 12, border: "1px solid #ece5dc", background: "#fcfaf7", color: "#141210", fontSize: "0.72rem", whiteSpace: "pre-wrap" }}>
-              {JSON.stringify(sanitizeItemForExport(detailItem, includeTransfer), null, 2)}
+              {JSON.stringify(sanitizeItem(detailItem, includeTransfer), null, 2)}
             </pre>
           </div>
         </div>
