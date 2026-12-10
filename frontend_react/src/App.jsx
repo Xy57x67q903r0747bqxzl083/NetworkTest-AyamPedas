@@ -1,3 +1,4 @@
+const LOGO_AYAMPEDAS_SRC = `${import.meta.env.BASE_URL || "./"}20261210_182223.jpg`;
 const LOGO_AYAMPEDAS_URL = `${import.meta.env.BASE_URL || "./"}20261210_182223.jpg`;
 import AyamPedasLogo from "./components/AyamPedasLogo";
 import React, { useEffect, useRef, useState } from "react";

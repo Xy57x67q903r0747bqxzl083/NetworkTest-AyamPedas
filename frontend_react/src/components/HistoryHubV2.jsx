@@ -1,3 +1,4 @@
+const EXPORT_LOGO_SRC = `${import.meta.env.BASE_URL || "./"}20261210_182223.jpg`;
 function formatSpeedLine(dl, ul, includeLabels = true) {
   const dVal = dl !== null && dl !== undefined ? `${dl} Mbps` : "- Mbps";
   const uVal = ul !== null && ul !== undefined ? `${ul} Mbps` : "- Mbps";
