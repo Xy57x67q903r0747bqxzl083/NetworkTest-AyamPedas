@@ -163,7 +163,12 @@ function renderImageBlob(items, includeTransfer, mimeType) {
       ctx.fillText(`${it.checkedDate || ""} • ${it.checkedAt || ""}`, pad + 18, y + 54);
       ctx.fillStyle = "#57524c";
       ctx.font = "13px sans-serif";
-      ctx.fillText((m.parts.join(" • ") || "Tanpa Download & Upload").slice(0, 92), pad + 18, y + 84);
+      const dlText = m.dl !== null && m.dl !== undefined && m.dl !== "" ? `Download: ${m.dl} Mbps` : "Download: -";
+      const ulText = m.ul !== null && m.ul !== undefined && m.ul !== "" ? `Upload: ${m.ul} Mbps` : "Upload: -";
+      const infoText = includeTransfer
+        ? `${dlText} • ${ulText} • ${m.parts.filter((x) => !x.startsWith("Download:") && !x.startsWith("Upload:")).join(" • ")}`
+        : m.parts.join(" • ") || "Tanpa Download & Upload";
+      ctx.fillText(infoText.slice(0, 96), pad + 18, y + 84);
     });
 
     canvas.toBlob((blob) => resolve(blob), mimeType, mimeType === "image/jpeg" ? 0.92 : undefined);
@@ -289,7 +294,11 @@ export default function HistoryHubV2({
     items.forEach((it, idx) => {
       const m = getMetrics(it, includeTransfer);
       lines.push(`${isBatch ? `#${idx + 1} ` : ""}${getItemTitle(it)} (${it.checkedDate || ""} ${it.checkedAt || ""})`);
-      lines.push(m.parts.join(" • ") || "Tanpa Download & Upload");
+      const extra = includeTransfer
+        ? [`Download: ${m.dl ?? "-"} Mbps`, `Upload: ${m.ul ?? "-"} Mbps`].join(" • ")
+        : "";
+      const rest = m.parts.filter((x) => !x.startsWith("Download:") && !x.startsWith("Upload:")).join(" • ");
+      lines.push([extra, rest].filter(Boolean).join(" • ") || "Tanpa Download & Upload");
     });
 
     if (fmt === "pdf") {
