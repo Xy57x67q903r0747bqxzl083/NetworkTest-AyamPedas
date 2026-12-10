@@ -30,7 +30,6 @@ import {
   streamDownloadRealtime,
   runUploadRealtime,
 } from "./services/realtimeSpeedService";
-import MonitorPaketSlotPas from "./components/MonitorPaketSlotPas";
 
 function getNowStamp() {
   const now = new Date();
@@ -271,10 +270,35 @@ export default function App() {
     setSavedCurrentResult(true);
   };
 
-  const handleSaveVideoResult = (videoItem) => {
+  const handleSaveVideoResult = (videoItem = {}) => {
     const stamp = getNowStamp();
+    const rawBuf = videoItem.bufPct ?? videoItem.bufferingPct ?? videoItem.bufferPct ?? videoItem.buffer;
+    const bufFormatted =
+      rawBuf === undefined || rawBuf === null || String(rawBuf).trim() === ""
+        ? "0%"
+        : String(rawBuf).includes("%")
+          ? String(rawBuf)
+          : `${rawBuf}%`;
+    const maxResVal = videoItem.maxRes || videoItem.maxResolution || videoItem.resolution || "1080p";
+    const tierVal = videoItem.tierLabel || videoItem.verdict || videoItem.status || "Lancar";
+    const profileVal =
+      videoItem.profileLabel ||
+      videoItem.profile ||
+      (Array.isArray(videoItem.items) && videoItem.items.length > 0 ? "240p–2160p" : maxResVal);
+    const loadVal = Number(videoItem.loadMs ?? videoItem.loadTimeMs ?? 0);
+    const speedVal = Number(
+      videoItem.measuredMbps ?? videoItem.estMbps ?? videoItem.estimatedMbps ?? videoItem.speedMbps ?? 0
+    );
+
     const entry = {
       ...videoItem,
+      id: videoItem.id || `vid-${Date.now()}`,
+      maxRes: maxResVal,
+      tierLabel: tierVal,
+      profileLabel: profileVal,
+      bufPct: bufFormatted,
+      loadMs: loadVal,
+      measuredMbps: speedVal,
       networkTag,
       checkedDateIso: stamp.checkedDateIso,
       checkedDate: stamp.checkedDate,
@@ -537,7 +561,7 @@ export default function App() {
         <MonitorPaketSlotPas onSaveResult={handleSaveMonitorSlotPas} onSaveHistory={handleSaveMonitorSlotPas} />
       )}
       {view === "history" && (
-        <HistoryPanel history={history} monitorHistory={monitorHistory} videoHistory={videoHistory} />
+        <HistoryPanel speedHistory={history} monitorHistory={monitorHistory} videoHistory={videoHistory} />
       )}
 
       
