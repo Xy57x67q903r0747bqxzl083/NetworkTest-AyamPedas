@@ -12,6 +12,25 @@ import { Download, Trash2, CheckSquare, Square, Eye, X, Search, Clock } from "lu
 
 const FORMAT_LIST = ["png", "jpg", "pdf", "xml", "csv", "json", "txt"];
 
+
+function getTransferTextByMode(item, mode) {
+  const dl = item.download ?? item.dl ?? item.downloadMbps ?? item.mbps1 ?? item.down ?? null;
+  const ul = item.upload ?? item.ul ?? item.uploadMbps ?? item.mbps2 ?? item.up ?? null;
+  const hasDl = dl !== null && dl !== undefined && dl !== "";
+  const hasUl = ul !== null && ul !== undefined && ul !== "";
+  if (mode === "without_dl_ul" || (!hasDl && !hasUl)) return "";
+  if (mode === "with_sentence") {
+    const parts = [];
+    if (hasDl) parts.push(`Kecepatan download ${dl} Mbps`);
+    if (hasUl) parts.push(`kecepatan upload ${ul} Mbps`);
+    return parts.join(" dan ");
+  }
+  if (mode === "without_sentence") {
+    return [hasDl ? `${dl} Mbps ↓` : "", hasUl ? `${ul} Mbps ↑` : ""].filter(Boolean).join(" • ");
+  }
+  return [hasDl ? `Download: ${dl} Mbps` : "", hasUl ? `Upload: ${ul} Mbps` : ""].filter(Boolean).join(" • ");
+}
+
 function getItemKind(item) {
   if (!item || typeof item !== "object") return "speed";
   if (item.type === "monitor" || item.script) return "monitor";
@@ -172,11 +191,9 @@ function renderImageBlob(items, includeTransfer, mimeType) {
       ctx.fillText(`${it.checkedDate || ""} • ${it.checkedAt || ""}`, pad + 18, y + 54);
       ctx.fillStyle = "#57524c";
       ctx.font = "13px sans-serif";
-      const dlText = m.dl !== null && m.dl !== undefined && m.dl !== "" ? `Download: ${m.dl} Mbps` : "Download: -";
-      const ulText = m.ul !== null && m.ul !== undefined && m.ul !== "" ? `Upload: ${m.ul} Mbps` : "Upload: -";
-      const infoText = includeTransfer
-        ? `${dlText} • ${ulText} • ${m.parts.filter((x) => !x.startsWith("Download:") && !x.startsWith("Upload:")).join(" • ")}`
-        : m.parts.join(" • ") || "Tanpa Download & Upload";
+      const tText = getTransferTextByMode(it, transferMode);
+      const rest = m.parts.filter((x) => !x.startsWith("Download:") && !x.startsWith("Upload:")).join(" • ");
+      const infoText = [tText, rest].filter(Boolean).join(" • ") || "Tanpa Download & Upload";
       ctx.fillText(infoText.slice(0, 96), pad + 18, y + 84);
     });
 
@@ -199,7 +216,8 @@ export default function HistoryHubV2({
   const [selectedIds, setSelectedIds] = useState([]);
   const [detailItem, setDetailItem] = useState(null);
 
-  const includeTransfer = transferMode === "with_dl_ul";
+  const showDlUlValue = transferMode !== "without_dl_ul";
+  const includeTransfer = showDlUlValue;
 
   const allItems = useMemo(() => {
     const s = (Array.isArray(speedHistory) ? speedHistory : []).map((x, i) => ({
@@ -303,11 +321,9 @@ export default function HistoryHubV2({
     items.forEach((it, idx) => {
       const m = getMetrics(it, includeTransfer);
       lines.push(`${isBatch ? `#${idx + 1} ` : ""}${getItemTitle(it)} (${it.checkedDate || ""} ${it.checkedAt || ""})`);
-      const extra = includeTransfer
-        ? [`Download: ${m.dl ?? "-"} Mbps`, `Upload: ${m.ul ?? "-"} Mbps`].join(" • ")
-        : "";
+      const tText = getTransferTextByMode(it, transferMode);
       const rest = m.parts.filter((x) => !x.startsWith("Download:") && !x.startsWith("Upload:")).join(" • ");
-      lines.push([extra, rest].filter(Boolean).join(" • ") || "Tanpa Download & Upload");
+      lines.push([tText, rest].filter(Boolean).join(" • ") || "Tanpa Download & Upload");
     });
 
     if (fmt === "pdf") {
@@ -472,36 +488,30 @@ export default function HistoryHubV2({
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => setTransferMode("with_dl_ul")}
-                style={{
-                  padding: "8px 10px",
-                  borderRadius: 12,
-                  border: includeTransfer ? "1.5px solid #ff6b57" : "1px solid #e5ddd2",
-                  background: includeTransfer ? "#fff2ef" : "#ffffff",
-                  color: includeTransfer ? "#e04b38" : "#141210",
-                  fontWeight: 700,
-                  fontSize: "0.72rem",
-                }}
-              >
-                Dengan Download & Upload
-              </button>
-              <button
-                type="button"
-                onClick={() => setTransferMode("without_dl_ul")}
-                style={{
-                  padding: "8px 10px",
-                  borderRadius: 12,
-                  border: !includeTransfer ? "1.5px solid #ff6b57" : "1px solid #e5ddd2",
-                  background: !includeTransfer ? "#fff2ef" : "#ffffff",
-                  color: !includeTransfer ? "#e04b38" : "#141210",
-                  fontWeight: 700,
-                  fontSize: "0.72rem",
-                }}
-              >
-                Tanpa Download & Upload
-              </button>
+              {[
+                { id: "with_dl_ul", label: "Dengan download & upload" },
+                { id: "without_dl_ul", label: "Tanpa download & upload" },
+                { id: "with_sentence", label: "Dengan Kalimat download & upload" },
+                { id: "without_sentence", label: "Tanpa Kalimat download & upload" },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTransferMode(opt.id)}
+                  style={{
+                    padding: "8px 8px",
+                    borderRadius: 12,
+                    border: transferMode === opt.id ? "1.5px solid #ff6b57" : "1px solid #e5ddd2",
+                    background: transferMode === opt.id ? "#fff2ef" : "#ffffff",
+                    color: transferMode === opt.id ? "#e04b38" : "#141210",
+                    fontWeight: 700,
+                    fontSize: "0.7rem",
+                    lineHeight: 1.25,
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
