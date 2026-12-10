@@ -70,6 +70,7 @@ function normalizeEntry(kind, raw = {}, index = 0) {
 
     return {
       kind,
+      rawId: raw.id,
       key: `sp-${raw.id ?? index}`,
       title: `Speedtest • ${serverName}`,
       dateDisplay: dt.display,
@@ -77,6 +78,13 @@ function normalizeEntry(kind, raw = {}, index = 0) {
       timeText,
       summaryLine: speedSummary,
       subLine: metaSummary,
+      details: [
+        `Download: ${dl ?? "-"} Mbps`,
+        `Upload: ${ul ?? "-"} Mbps`,
+        `Ping: ${ping ?? "-"} ms`,
+        `Jitter: ${jitter ?? "-"} ms`,
+        `Jaringan: ${netText}`,
+      ],
       searchText: `${dt.display} ${dt.iso} ${timeText} ${netText} ${serverName} ${dl ?? ""} ${ul ?? ""} ${ping ?? ""} ${jitter ?? ""}`.toLowerCase(),
       raw,
     };
@@ -95,6 +103,7 @@ function normalizeEntry(kind, raw = {}, index = 0) {
 
     return {
       kind,
+      rawId: raw.id,
       key: `mn-${raw.id ?? index}`,
       title: `Monitor Paket • ${scriptName}`,
       dateDisplay: dt.display,
@@ -102,6 +111,14 @@ function normalizeEntry(kind, raw = {}, index = 0) {
       timeText,
       summaryLine: `Total ${total} • Berjalan ${ok} • Hilang ${loss} • Loss ${lossPct}%`,
       subLine: `${verdict} • ${lastLine}`,
+      details: [
+        `Total Paket: ${total}`,
+        `Paket Berjalan: ${ok}`,
+        `Paket Hilang: ${loss}`,
+        `Persentase Loss: ${lossPct}%`,
+        `Status: ${verdict}`,
+        ...logs.slice(0, 8),
+      ],
       searchText: `${dt.display} ${dt.iso} ${timeText} ${netText} ${scriptName} ${verdict} ${total} ${ok} ${loss} ${lossPct} ${lastLine}`.toLowerCase(),
       raw,
     };
@@ -126,6 +143,7 @@ function normalizeEntry(kind, raw = {}, index = 0) {
 
   return {
     kind,
+    rawId: raw.id,
     key: `vd-${raw.id ?? index}`,
     title: `Test Video • ${maxRes} (${tier})`,
     dateDisplay: dt.display,
@@ -133,12 +151,111 @@ function normalizeEntry(kind, raw = {}, index = 0) {
     timeText,
     summaryLine: `Profil: ${profile} • Muat: ${loadMs}ms • Buffer: ${bufText}`,
     subLine: `Estimasi ~${estMbps} Mbps • ${netText}`,
+    details: [
+      `Resolusi Maks: ${maxRes} (${tier})`,
+      `Profil: ${profile}`,
+      `Estimasi Speed: ~${estMbps} Mbps`,
+      `Waktu Muat: ${loadMs} ms`,
+      `Buffering: ${bufText}`,
+    ],
     searchText: `${dt.display} ${dt.iso} ${timeText} ${netText} ${maxRes} ${tier} ${profile} ${loadMs} ${bufText} ${estMbps}`.toLowerCase(),
     raw,
   };
 }
 
-function DetailModal({ entry, onClose }) {
+function wrapTextLines(ctx, text, maxWidth) {
+  const words = String(text || "").split(" ");
+  const lines = [];
+  let current = "";
+  for (const w of words) {
+    const candidate = current ? `${current} ${w}` : w;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      current = w;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function downloadAsImage(entry, format = "png") {
+  try {
+    const fmt = format === "jpg" || format === "jpeg" ? "jpeg" : "png";
+    const ext = fmt === "jpeg" ? "jpg" : "png";
+    const mime = fmt === "jpeg" ? "image/jpeg" : "image/png";
+
+    const width = 900;
+    const bodyLines = [
+      `Waktu: ${entry.dateDisplay} • ${entry.timeText}`,
+      entry.summaryLine,
+      entry.subLine,
+      ...(entry.details || []),
+    ];
+
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    ctx.font = "600 24px sans-serif";
+
+    const wrapped = [];
+    for (const line of bodyLines) {
+      for (const wl of wrapTextLines(ctx, line, width - 104)) {
+        wrapped.push(wl);
+      }
+    }
+
+    const height = Math.max(360, 170 + wrapped.length * 36);
+    canvas.width = width;
+    canvas.height = height;
+
+    ctx.fillStyle = "#fffaf5";
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.strokeStyle = "#e6dfd5";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(18, 18, width - 36, height - 36);
+
+    ctx.fillStyle = "#ff6b57";
+    ctx.fillRect(48, 46, 12, 42);
+
+    ctx.fillStyle = "#141210";
+    ctx.font = "800 30px sans-serif";
+    ctx.fillText(entry.title.slice(0, 48), 74, 78);
+
+    ctx.fillStyle = "#2b2623";
+    ctx.font = "500 23px sans-serif";
+    let y = 132;
+    for (const wl of wrapped) {
+      ctx.fillText(wl, 52, y);
+      y += 35;
+    }
+
+    ctx.fillStyle = "#6e675f";
+    ctx.font = "600 18px sans-serif";
+    ctx.fillText("NetworkTest-AyamPedas • Internet Rakyat", 52, height - 34);
+
+    const dataUrl = canvas.toDataURL(mime, 0.92);
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = `${entry.kind}-${Date.now()}.${ext}`;
+    a.click();
+  } catch {}
+}
+
+function downloadJson(payload, filename) {
+  try {
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch {}
+}
+
+function DetailModal({ entry, format, onClose }) {
   if (!entry) return null;
   const { kind, raw, title, dateDisplay, timeText } = entry;
 
@@ -179,6 +296,21 @@ function DetailModal({ entry, onClose }) {
 
         <div style={{ fontSize: "0.78rem", color: "#57524c", marginTop: 6 }}>
           Waktu: <strong>{dateDisplay} • {timeText}</strong>
+        </div>
+
+        <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="ir-pill-btn"
+            style={{ padding: "5px 10px", fontSize: "0.74rem" }}
+            onClick={() =>
+              format === "json"
+                ? downloadJson(raw, `${kind}-${Date.now()}.json`)
+                : downloadAsImage(entry, format)
+            }
+          >
+            <Download size={13} /> Unduh ({String(format || "png").toUpperCase()})
+          </button>
         </div>
 
         {kind === "speed" && (
@@ -287,6 +419,7 @@ export default function HistoryHubV2({
   onClearAll,
 }) {
   const [tab, setTab] = useState("all");
+  const [downloadFormat, setDownloadFormat] = useState("png");
   const [query, setQuery] = useState("");
   const [dateIso, setDateIso] = useState("");
   const [timeStr, setTimeStr] = useState("");
@@ -317,28 +450,41 @@ export default function HistoryHubV2({
     setSelectedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   };
 
-  const handleDownloadJson = (dataObj, filename) => {
-    try {
-      const blob = new Blob([JSON.stringify(dataObj, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {}
+  const triggerDownloadItem = (item) => {
+    if (downloadFormat === "json") {
+      downloadJson(item.raw, `${item.kind}-${Date.now()}.json`);
+    } else {
+      downloadAsImage(item, downloadFormat);
+    }
+  };
+
+  const triggerDownloadBatch = () => {
+    if (!filtered.length) return;
+    if (downloadFormat === "json") {
+      downloadJson(
+        filtered.map((f) => f.raw),
+        `riwayat-${tab}-${Date.now()}.json`
+      );
+      return;
+    }
+    filtered.slice(0, 5).forEach((item, idx) => {
+      setTimeout(() => downloadAsImage(item, downloadFormat), idx * 180);
+    });
   };
 
   const handleDeleteBatch = () => {
-    if (!selectedKeys.length || typeof onDeleteSelected !== "function") return;
-    onDeleteSelected(selectedKeys);
+    if (!selectedKeys.length) return;
+    const chosen = normalizedAll.filter((item) => selectedKeys.includes(item.key));
+    if (typeof onDeleteSelected === "function") {
+      onDeleteSelected(chosen, selectedKeys);
+    }
     setSelectedKeys([]);
     setSelectMode(false);
   };
 
   const handleResetAll = () => {
     if (typeof onClearAll === "function") {
-      onClearAll();
+      onClearAll(tab);
     }
     setSelectedKeys([]);
     setSelectMode(false);
@@ -378,12 +524,7 @@ export default function HistoryHubV2({
           type="button"
           className="ir-pill-btn"
           style={{ justifyContent: "center", padding: "8px 6px", fontSize: "0.76rem" }}
-          onClick={() =>
-            handleDownloadJson(
-              filtered.map((f) => f.raw),
-              `riwayat-${tab}-${Date.now()}.json`
-            )
-          }
+          onClick={triggerDownloadBatch}
         >
           <Download size={14} /> Unduh ({filtered.length})
         </button>
@@ -412,6 +553,22 @@ export default function HistoryHubV2({
         >
           <Trash2 size={14} /> Hapus Semua
         </button>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <span style={{ fontSize: "0.76rem", color: "#57524c", fontWeight: 600 }}>
+          Format Unduh:
+        </span>
+        <select
+          value={downloadFormat}
+          onChange={(e) => setDownloadFormat(e.target.value)}
+          className="nt-select-light"
+          style={{ width: "auto", minWidth: 120, padding: "6px 10px", fontSize: "0.78rem" }}
+        >
+          <option value="png">PNG (.png)</option>
+          <option value="jpg">JPG (.jpg)</option>
+          <option value="json">JSON (.json)</option>
+        </select>
       </div>
 
       <div
@@ -458,7 +615,7 @@ export default function HistoryHubV2({
             type="text"
             value={timeStr}
             onChange={(e) => setTimeStr(e.target.value)}
-            placeholder="Jam (13.09)"
+            placeholder="Jam (13.50)"
             style={{ border: "none", background: "transparent", width: "100%", outline: "none", fontSize: "0.8rem", color: "#141210" }}
           />
         </div>
@@ -529,10 +686,10 @@ export default function HistoryHubV2({
                       style={{ padding: "4px 9px", fontSize: "0.72rem" }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleDownloadJson(item.raw, `${item.kind}-${Date.now()}.json`);
+                        triggerDownloadItem(item);
                       }}
                     >
-                      <Download size={12} /> Unduh
+                      <Download size={12} /> Unduh ({String(downloadFormat).toUpperCase()})
                     </button>
                     {!selectMode && (
                       <button
@@ -567,7 +724,7 @@ export default function HistoryHubV2({
         </div>
       )}
 
-      <DetailModal entry={activeDetail} onClose={() => setActiveDetail(null)} />
+      <DetailModal entry={activeDetail} format={downloadFormat} onClose={() => setActiveDetail(null)} />
     </div>
   );
 }

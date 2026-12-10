@@ -271,6 +271,44 @@ export default function App() {
     setSavedCurrentResult(true);
   };
 
+  const handleDeleteHistorySelected = (chosenItems = [], keys = []) => {
+    const keySet = new Set(keys);
+    const chosenSet = new Set(chosenItems.map((c) => `${c.kind}-${c.rawId ?? ""}`));
+
+    setHistory((prev) => {
+      const next = prev.filter((item, idx) => !keySet.has(`sp-${item.id ?? idx}`) && !chosenSet.has(`speed-${item.id ?? ""}`));
+      try { localStorage.setItem("nt_api_structured_logs_v1", JSON.stringify(next)); } catch {}
+      return next;
+    });
+
+    setMonitorHistory((prev) => {
+      const next = prev.filter((item, idx) => !keySet.has(`mn-${item.id ?? idx}`) && !chosenSet.has(`monitor-${item.id ?? ""}`));
+      try { localStorage.setItem("ir_monitor_history_v1", JSON.stringify(next)); } catch {}
+      return next;
+    });
+
+    setVideoHistory((prev) => {
+      const next = prev.filter((item, idx) => !keySet.has(`vd-${item.id ?? idx}`) && !chosenSet.has(`video-${item.id ?? ""}`));
+      try { localStorage.setItem("ir_video_test_history_v1", JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+
+  const handleClearHistoryAll = (activeTab = "all") => {
+    if (activeTab === "all" || activeTab === "speed") {
+      setHistory([]);
+      try { localStorage.removeItem("nt_api_structured_logs_v1"); } catch {}
+    }
+    if (activeTab === "all" || activeTab === "monitor") {
+      setMonitorHistory([]);
+      try { localStorage.removeItem("ir_monitor_history_v1"); } catch {}
+    }
+    if (activeTab === "all" || activeTab === "video") {
+      setVideoHistory([]);
+      try { localStorage.removeItem("ir_video_test_history_v1"); } catch {}
+    }
+  };
+
   const handleSaveVideoResult = (videoItem = {}) => {
     const stamp = getNowStamp();
     const rawBuf = videoItem.bufPct ?? videoItem.bufferingPct ?? videoItem.bufferPct ?? videoItem.buffer;
@@ -562,7 +600,7 @@ export default function App() {
         <MonitorPaketSlotPas onSaveResult={handleSaveMonitorSlotPas} onSaveHistory={handleSaveMonitorSlotPas} />
       )}
       {view === "history" && (
-        <HistoryHubV2 speedHistory={history} monitorHistory={monitorHistory} videoHistory={videoHistory} />
+        <HistoryHubV2 speedHistory={history} monitorHistory={monitorHistory} videoHistory={videoHistory} onDeleteSelected={handleDeleteHistorySelected} onClearAll={handleClearHistoryAll} />
       )}
 
       
