@@ -201,6 +201,12 @@ function renderImageBlob(items, includeTransfer, mimeType) {
   });
 }
 
+
+const BRAND_LOGO_SRC = "./logo-ayampedas.jpg";
+
+
+const LOGO_URL = `${import.meta.env.BASE_URL || "./"}logo-ayampedas.jpg`;
+
 export default function HistoryHubV2({
   speedHistory = [],
   monitorHistory = [],
