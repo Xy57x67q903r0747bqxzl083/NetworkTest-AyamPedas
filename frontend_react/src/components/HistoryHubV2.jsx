@@ -148,7 +148,7 @@ function renderImageBlob(items, includeTransfer, mimeType) {
     ctx.fillStyle = "#6b645b";
     ctx.font = "13px sans-serif";
     ctx.fillText(
-      `Mode: ${includeTransfer ? "Dengan Download & Upload" : "Tanpa Download & Upload"} • ${items.length} data`,
+      `Mode: ${includeTransfer ? "Dengan Kalimat Download & Upload" : "Tanpa Kalimat Download & Upload"} • ${items.length} data`,
       pad,
       pad + 48
     );
@@ -176,7 +176,7 @@ function renderImageBlob(items, includeTransfer, mimeType) {
       const ulText = m.ul !== null && m.ul !== undefined && m.ul !== "" ? `Upload: ${m.ul} Mbps` : "Upload: -";
       const infoText = includeTransfer
         ? `${dlText} • ${ulText} • ${m.parts.filter((x) => !x.startsWith("Download:") && !x.startsWith("Upload:")).join(" • ")}`
-        : m.parts.join(" • ") || "Tanpa Download & Upload";
+        : m.parts.join(" • ") || "Tanpa Kalimat Download & Upload";
       ctx.fillText(infoText.slice(0, 96), pad + 18, y + 84);
     });
 
@@ -307,7 +307,7 @@ export default function HistoryHubV2({
         ? [`Download: ${m.dl ?? "-"} Mbps`, `Upload: ${m.ul ?? "-"} Mbps`].join(" • ")
         : "";
       const rest = m.parts.filter((x) => !x.startsWith("Download:") && !x.startsWith("Upload:")).join(" • ");
-      lines.push([extra, rest].filter(Boolean).join(" • ") || "Tanpa Download & Upload");
+      lines.push([extra, rest].filter(Boolean).join(" • ") || "Tanpa Kalimat Download & Upload");
     });
 
     if (fmt === "pdf") {
@@ -485,7 +485,7 @@ export default function HistoryHubV2({
                   fontSize: "0.72rem",
                 }}
               >
-                Dengan Download & Upload
+                Dengan Kalimat Download & Upload
               </button>
               <button
                 type="button"
@@ -500,7 +500,7 @@ export default function HistoryHubV2({
                   fontSize: "0.72rem",
                 }}
               >
-                Tanpa Download & Upload
+                Tanpa Kalimat Download & Upload
               </button>
             </div>
 
