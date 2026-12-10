@@ -1,414 +1,186 @@
 import React, { useMemo, useState } from "react";
-import {
-  Activity,
-  Clock,
-  Download,
-  Eye,
-  Film,
-  Gauge,
-  Search,
-  Trash2,
-  X,
-  CheckSquare,
-  Square,
-  Terminal,
-} from "lucide-react";
+import { Download, Trash2, CheckSquare, Square, Eye, X, Search, Clock } from "lucide-react";
 
-function parseDateParts(item = {}) {
-  if (item.checkedDate && /^\d{2}\/\d{2}\/\d{4}$/.test(String(item.checkedDate))) {
-    const [dd, mm, yyyy] = String(item.checkedDate).split("/");
-    return { display: String(item.checkedDate), iso: `${yyyy}-${mm}-${dd}` };
-  }
-  if (item.checkedDateIso && /^\d{4}-\d{2}-\d{2}$/.test(String(item.checkedDateIso))) {
-    const [yyyy, mm, dd] = String(item.checkedDateIso).split("-");
-    return { display: `${dd}/${mm}/${yyyy}`, iso: String(item.checkedDateIso) };
-  }
-  const tsRaw = item.timestamp ?? item.createdAt ?? item.id;
-  const tsNum = typeof tsRaw === "number" ? tsRaw : Number(String(tsRaw || "").replace(/^[a-z]+-/i, ""));
-  const d = Number.isFinite(tsNum) && tsNum > 1_000_000_000_000 ? new Date(tsNum) : new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return { display: `${dd}/${mm}/${yyyy}`, iso: `${yyyy}-${mm}-${dd}` };
+const FORMAT_OPTIONS = [
+  { value: "png", label: "PNG (.png)" },
+  { value: "jpg", label: "JPG (.jpg)" },
+  { value: "pdf", label: "PDF (.pdf)" },
+  { value: "xml", label: "XML (.xml)" },
+  { value: "csv", label: "CSV (.csv)" },
+  { value: "json", label: "JSON (.json)" },
+  { value: "txt", label: "TXT (.txt)" },
+];
+
+const TRANSFER_MODES = [
+  { value: "with_dl_ul", label: "Dengan Download & Upload" },
+  { value: "without_dl_ul", label: "Tanpa Download & Upload" },
+];
+
+function getItemKind(item) {
+  if (!item || typeof item !== "object") return "speed";
+  if (item.type === "monitor" || item.script) return "monitor";
+  if (item.type === "video" || item.resolution || item.quality) return "video";
+  return "speed";
 }
 
-function numOrNull(v) {
-  if (v === undefined || v === null || v === "") return null;
-  const n = Number(String(v).replace(/[^0-9.-]/g, ""));
-  return Number.isFinite(n) ? n : null;
+function getItemTitle(item) {
+  const kind = getItemKind(item);
+  if (kind === "monitor") return `Monitor Paket • ${item.script || "monitor.py"}`;
+  if (kind === "video") return `Test Video • ${item.resolution || item.quality || "Video"}`;
+  const serverName = item.server || item.node || item.serverName || "Node";
+  const loc = item.location || item.region || "";
+  return `Speedtest • ${item.networkTag || "Internet Rakyat"} • ${serverName}${loc ? ` (${loc})` : ""}`;
 }
 
-function normalizeEntry(kind, raw = {}, index = 0) {
-  const dt = parseDateParts(raw);
-  const timeText = raw.checkedAt || raw.startedAt || raw.time || "-";
-  const netText = raw.networkTag || raw.isp || "Internet Rakyat";
+function getMetrics(item, includeTransfer) {
+  const kind = getItemKind(item);
+  const dl = item.download ?? item.dl ?? item.downloadMbps ?? item.mbps1 ?? item.down ?? null;
+  const ul = item.upload ?? item.ul ?? item.uploadMbps ?? item.mbps2 ?? item.up ?? null;
+  const ping = item.ping ?? item.latency ?? null;
+  const jitter = item.jitter ?? null;
+  const loss = item.loss ?? item.lossPct ?? null;
 
-  if (kind === "speed") {
-    const dl =
-      numOrNull(raw.downloadMbps) ??
-      numOrNull(raw.dlMbps) ??
-      numOrNull(raw.download) ??
-      numOrNull(raw.speedMbps);
-    const ul =
-      numOrNull(raw.uploadMbps) ??
-      numOrNull(raw.ulMbps) ??
-      numOrNull(raw.upload);
-    const ping = numOrNull(raw.pingMs) ?? numOrNull(raw.ping);
-    const jitter = numOrNull(raw.jitterMs) ?? numOrNull(raw.jitter);
-    const serverName = raw.server || raw.serverName || raw.node || "Server Otomatis";
-
-    const speedSummary =
-      dl !== null || ul !== null
-        ? `${dl !== null ? `${dl} Mbps` : "- Mbps"} ↓ • ${ul !== null ? `${ul} Mbps` : "- Mbps"} ↑`
-        : "Kecepatan tersimpan";
-
-    const metaSummary = [
-      ping !== null ? `Ping ${ping} ms` : "Ping - ms",
-      jitter !== null ? `Jitter ${jitter} ms` : "Jitter - ms",
-      netText,
-    ].join(" • ");
-
-    return {
-      kind,
-      rawId: raw.id,
-      key: `sp-${raw.id ?? index}`,
-      title: `Speedtest • ${serverName}`,
-      dateDisplay: dt.display,
-      dateIso: dt.iso,
-      timeText,
-      summaryLine: speedSummary,
-      subLine: metaSummary,
-      details: [
-        `Download: ${dl ?? "-"} Mbps`,
-        `Upload: ${ul ?? "-"} Mbps`,
-        `Ping: ${ping ?? "-"} ms`,
-        `Jitter: ${jitter ?? "-"} ms`,
-        `Jaringan: ${netText}`,
-      ],
-      searchText: `${dt.display} ${dt.iso} ${timeText} ${netText} ${serverName} ${dl ?? ""} ${ul ?? ""} ${ping ?? ""} ${jitter ?? ""}`.toLowerCase(),
-      raw,
-    };
+  const parts = [];
+  if (includeTransfer) {
+    if (dl !== null && dl !== undefined && dl !== "") parts.push(`Download: ${dl} Mbps`);
+    if (ul !== null && ul !== undefined && ul !== "") parts.push(`Upload: ${ul} Mbps`);
   }
-
   if (kind === "monitor") {
-    const total = numOrNull(raw.total ?? raw.totalPackets) ?? 0;
-    const ok = numOrNull(raw.ok ?? raw.sentPackets) ?? 0;
-    const loss = numOrNull(raw.loss ?? raw.lostPackets) ?? 0;
-    const rawPct = raw.lossPct ?? raw.lossRate ?? (total > 0 ? (loss / total) * 100 : 0);
-    const lossPct = (numOrNull(rawPct) ?? 0).toFixed(1);
-    const scriptName = raw.script || raw.scriptLabel || "run_all_monitor.py";
-    const verdict = raw.verdict || raw.status || (loss > 0 ? "Ada Loss" : "Stabil");
-    const logs = Array.isArray(raw.logs) ? raw.logs : Array.isArray(raw.lines) ? raw.lines : [];
-    const lastLine = raw.lastDetail || logs[0] || `Total ${total} • Loss ${lossPct}%`;
-
-    return {
-      kind,
-      rawId: raw.id,
-      key: `mn-${raw.id ?? index}`,
-      title: `Monitor Paket • ${scriptName}`,
-      dateDisplay: dt.display,
-      dateIso: dt.iso,
-      timeText,
-      summaryLine: `Total ${total} • Berjalan ${ok} • Hilang ${loss} • Loss ${lossPct}%`,
-      subLine: `${verdict} • ${lastLine}`,
-      details: [
-        `Total Paket: ${total}`,
-        `Paket Berjalan: ${ok}`,
-        `Paket Hilang: ${loss}`,
-        `Persentase Loss: ${lossPct}%`,
-        `Status: ${verdict}`,
-        ...logs.slice(0, 8),
-      ],
-      searchText: `${dt.display} ${dt.iso} ${timeText} ${netText} ${scriptName} ${verdict} ${total} ${ok} ${loss} ${lossPct} ${lastLine}`.toLowerCase(),
-      raw,
-    };
+    if (item.total !== undefined) parts.push(`Total: ${item.total}`);
+    if (item.ok !== undefined) parts.push(`Berjalan: ${item.ok}`);
+    if (item.loss !== undefined) parts.push(`Hilang: ${item.loss}`);
+    if (item.lossPct !== undefined) parts.push(`Loss: ${Number(item.lossPct).toFixed(1)}%`);
+    if (item.avgMs !== undefined) parts.push(`Avg: ${item.avgMs}ms`);
+    if (item.verdict) parts.push(`Status: ${item.verdict}`);
+  } else if (kind === "video") {
+    if (item.resolution || item.quality) parts.push(`Resolusi: ${item.resolution || item.quality}`);
+    if (item.bitrate) parts.push(`Bitrate: ${item.bitrate}`);
+    if (item.rebufferCount !== undefined) parts.push(`Rebuffer: ${item.rebufferCount}`);
+  } else {
+    if (ping !== null && ping !== undefined && ping !== "") parts.push(`Ping: ${ping} ms`);
+    if (jitter !== null && jitter !== undefined && jitter !== "") parts.push(`Jitter: ${jitter} ms`);
+    if (loss !== null && loss !== undefined && loss !== "") parts.push(`Loss: ${loss}%`);
+    if (item.networkTag) parts.push(`Jaringan: ${item.networkTag}`);
   }
 
-  const maxRes = raw.maxRes || raw.maxResolution || raw.resolution || "240p–2160p";
-  const tier = raw.tierLabel || raw.verdict || raw.status || "Lancar";
-  const profile =
-    raw.profileLabel ||
-    raw.profile ||
-    (Array.isArray(raw.items) && raw.items.length > 0 ? "240p–2160p (Semua Resolusi)" : maxRes);
-  const loadMs = numOrNull(raw.loadMs ?? raw.loadTimeMs) ?? 0;
-  const rawBuf = raw.bufPct ?? raw.bufferingPct ?? raw.bufferPct ?? raw.buffer;
-  const bufText =
-    rawBuf === undefined || rawBuf === null || String(rawBuf).trim() === ""
-      ? "0%"
-      : String(rawBuf).includes("%")
-        ? String(rawBuf)
-        : `${rawBuf}%`;
-  const estMbps =
-    numOrNull(raw.measuredMbps ?? raw.estMbps ?? raw.estimatedMbps ?? raw.speedMbps) ?? 0;
-
-  return {
-    kind,
-    rawId: raw.id,
-    key: `vd-${raw.id ?? index}`,
-    title: `Test Video • ${maxRes} (${tier})`,
-    dateDisplay: dt.display,
-    dateIso: dt.iso,
-    timeText,
-    summaryLine: `Profil: ${profile} • Muat: ${loadMs}ms • Buffer: ${bufText}`,
-    subLine: `Estimasi ~${estMbps} Mbps • ${netText}`,
-    details: [
-      `Resolusi Maks: ${maxRes} (${tier})`,
-      `Profil: ${profile}`,
-      `Estimasi Speed: ~${estMbps} Mbps`,
-      `Waktu Muat: ${loadMs} ms`,
-      `Buffering: ${bufText}`,
-    ],
-    searchText: `${dt.display} ${dt.iso} ${timeText} ${netText} ${maxRes} ${tier} ${profile} ${loadMs} ${bufText} ${estMbps}`.toLowerCase(),
-    raw,
-  };
+  return { dl, ul, ping, jitter, loss, parts };
 }
 
-function wrapTextLines(ctx, text, maxWidth) {
-  const words = String(text || "").split(" ");
-  const lines = [];
-  let current = "";
-  for (const w of words) {
-    const candidate = current ? `${current} ${w}` : w;
-    if (ctx.measureText(candidate).width <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) lines.push(current);
-      current = w;
-    }
+function sanitizeItemForExport(item, includeTransfer) {
+  const clone = { ...item };
+  if (!includeTransfer) {
+    ["download", "dl", "downloadMbps", "mbps1", "down", "upload", "ul", "uploadMbps", "mbps2", "up"].forEach(
+      (k) => delete clone[k]
+    );
   }
-  if (current) lines.push(current);
-  return lines;
+  return clone;
 }
 
-function downloadAsImage(entry, format = "png") {
-  try {
-    const fmt = format === "jpg" || format === "jpeg" ? "jpeg" : "png";
-    const ext = fmt === "jpeg" ? "jpg" : "png";
-    const mime = fmt === "jpeg" ? "image/jpeg" : "image/png";
+function escapeXml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
 
-    const width = 900;
-    const bodyLines = [
-      `Waktu: ${entry.dateDisplay} • ${entry.timeText}`,
-      entry.summaryLine,
-      entry.subLine,
-      ...(entry.details || []),
-    ];
+function escapePdfText(str) {
+  return String(str ?? "")
+    .replace(/[^\x20-\x7E]/g, " ")
+    .replace(/\\/g, "\\\\")
+    .replace(/\(/g, "\\(")
+    .replace(/\)/g, "\\)");
+}
 
+function buildPdfBlob(lines) {
+  const safeLines = lines.slice(0, 48).map((l) => escapePdfText(l));
+  const stream = ["BT", "/F1 11 Tf", "40 760 Td", "16 TL"];
+  safeLines.forEach((line, i) => stream.push(i === 0 ? `(${line}) Tj` : `T* (${line}) Tj`));
+  stream.push("ET");
+  const content = stream.join("\n");
+
+  const objs = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
+    `4 0 obj\n<< /Length ${content.length} >>\nstream\n${content}\nendstream\nendobj\n`,
+    "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+  ];
+
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const o of objs) {
+    offsets.push(pdf.length);
+    pdf += o;
+  }
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objs.length; i += 1) pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return new Blob([pdf], { type: "application/pdf" });
+}
+
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function renderImageBlob(items, includeTransfer, mimeType) {
+  return new Promise((resolve) => {
+    const width = 820;
+    const cardH = 120;
+    const gap = 14;
+    const pad = 24;
+    const height = 74 + pad * 2 + Math.max(1, items.length) * (cardH + gap);
     const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d");
-    ctx.font = "600 24px sans-serif";
-
-    const wrapped = [];
-    for (const line of bodyLines) {
-      for (const wl of wrapTextLines(ctx, line, width - 104)) {
-        wrapped.push(wl);
-      }
-    }
-
-    const height = Math.max(360, 170 + wrapped.length * 36);
     canvas.width = width;
     canvas.height = height;
+    const ctx = canvas.getContext("2d");
 
-    ctx.fillStyle = "#fffaf5";
+    ctx.fillStyle = "#faf6f0";
     ctx.fillRect(0, 0, width, height);
-
-    ctx.strokeStyle = "#e6dfd5";
-    ctx.lineWidth = 4;
-    ctx.strokeRect(18, 18, width - 36, height - 36);
-
-    ctx.fillStyle = "#ff6b57";
-    ctx.fillRect(48, 46, 12, 42);
-
     ctx.fillStyle = "#141210";
-    ctx.font = "800 30px sans-serif";
-    ctx.fillText(entry.title.slice(0, 48), 74, 78);
+    ctx.font = "bold 22px sans-serif";
+    ctx.fillText("Laporan Riwayat Jaringan", pad, pad + 24);
+    ctx.fillStyle = "#6b645b";
+    ctx.font = "13px sans-serif";
+    ctx.fillText(
+      `Mode: ${includeTransfer ? "Dengan Download & Upload" : "Tanpa Download & Upload"} • ${items.length} data`,
+      pad,
+      pad + 48
+    );
 
-    ctx.fillStyle = "#2b2623";
-    ctx.font = "500 23px sans-serif";
-    let y = 132;
-    for (const wl of wrapped) {
-      ctx.fillText(wl, 52, y);
-      y += 35;
-    }
+    items.forEach((it, idx) => {
+      const y = 74 + pad + idx * (cardH + gap);
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#e5ddd2";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(pad, y, width - pad * 2, cardH, 16);
+      ctx.fill();
+      ctx.stroke();
 
-    ctx.fillStyle = "#6e675f";
-    ctx.font = "600 18px sans-serif";
-    ctx.fillText("NetworkTest-AyamPedas • Internet Rakyat", 52, height - 34);
+      const m = getMetrics(it, includeTransfer);
+      ctx.fillStyle = "#141210";
+      ctx.font = "bold 17px sans-serif";
+      ctx.fillText(getItemTitle(it).slice(0, 68), pad + 18, y + 30);
+      ctx.fillStyle = "#ff6b57";
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText(`${it.checkedDate || ""} • ${it.checkedAt || ""}`, pad + 18, y + 54);
+      ctx.fillStyle = "#57524c";
+      ctx.font = "13px sans-serif";
+      ctx.fillText((m.parts.join(" • ") || "Tanpa Download & Upload").slice(0, 92), pad + 18, y + 84);
+    });
 
-    const dataUrl = canvas.toDataURL(mime, 0.92);
-    const a = document.createElement("a");
-    a.href = dataUrl;
-    a.download = `${entry.kind}-${Date.now()}.${ext}`;
-    a.click();
-  } catch {}
-}
-
-function downloadJson(payload, filename) {
-  try {
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-  } catch {}
-}
-
-function DetailModal({ entry, format, onClose }) {
-  if (!entry) return null;
-  const { kind, raw, title, dateDisplay, timeText } = entry;
-
-  return (
-    <div
-      onClick={onClose}
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(15, 13, 11, 0.6)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 14,
-        zIndex: 9999,
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: "100%",
-          maxWidth: 460,
-          maxHeight: "85vh",
-          overflowY: "auto",
-          background: "#fffaf5",
-          color: "#141210",
-          borderRadius: 22,
-          padding: 16,
-          border: "1px solid #e6dfd5",
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-          <strong style={{ fontSize: "0.98rem" }}>{title}</strong>
-          <button type="button" className="ir-pill-btn" onClick={onClose} style={{ padding: "5px 10px" }}>
-            <X size={14} /> Tutup
-          </button>
-        </div>
-
-        <div style={{ fontSize: "0.78rem", color: "#57524c", marginTop: 6 }}>
-          Waktu: <strong>{dateDisplay} • {timeText}</strong>
-        </div>
-
-        <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="ir-pill-btn"
-            style={{ padding: "5px 10px", fontSize: "0.74rem" }}
-            onClick={() =>
-              format === "json"
-                ? downloadJson(raw, `${kind}-${Date.now()}.json`)
-                : downloadAsImage(entry, format)
-            }
-          >
-            <Download size={13} /> Unduh ({String(format || "png").toUpperCase()})
-          </button>
-        </div>
-
-        {kind === "speed" && (
-          <div className="nt-stats-grid" style={{ marginTop: 12 }}>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Download</div>
-              <div className="nt-stat-num">
-                {(numOrNull(raw.downloadMbps ?? raw.dlMbps ?? raw.speedMbps) ?? 0)} Mbps
-              </div>
-            </div>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Upload</div>
-              <div className="nt-stat-num">
-                {(numOrNull(raw.uploadMbps ?? raw.ulMbps) ?? 0)} Mbps
-              </div>
-            </div>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Ping</div>
-              <div className="nt-stat-num">
-                {(numOrNull(raw.pingMs ?? raw.ping) ?? 0)} ms
-              </div>
-            </div>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Jitter</div>
-              <div className="nt-stat-num">
-                {(numOrNull(raw.jitterMs ?? raw.jitter) ?? 0)} ms
-              </div>
-            </div>
-          </div>
-        )}
-
-        {kind === "monitor" && (
-          <>
-            <div className="nt-stats-grid" style={{ marginTop: 12 }}>
-              <div className="nt-stat-box">
-                <div className="nt-stat-label">Total Paket</div>
-                <div className="nt-stat-num">{numOrNull(raw.total ?? raw.totalPackets) ?? 0}</div>
-              </div>
-              <div className="nt-stat-box">
-                <div className="nt-stat-label">Paket Berjalan</div>
-                <div className="nt-stat-num">{numOrNull(raw.ok ?? raw.sentPackets) ?? 0}</div>
-              </div>
-              <div className="nt-stat-box">
-                <div className="nt-stat-label">Paket Hilang</div>
-                <div className="nt-stat-num">{numOrNull(raw.loss ?? raw.lostPackets) ?? 0}</div>
-              </div>
-              <div className="nt-stat-box">
-                <div className="nt-stat-label">Persentase Loss</div>
-                <div className="nt-stat-num">
-                  {(numOrNull(raw.lossPct ?? raw.lossRate) ?? 0).toFixed(1)}%
-                </div>
-              </div>
-            </div>
-
-            {Array.isArray(raw.logs) && raw.logs.length > 0 && (
-              <div style={{ marginTop: 12 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "0.78rem", fontWeight: 700, marginBottom: 6 }}>
-                  <Terminal size={14} color="#ff6b57" /> Log ({raw.logs.length})
-                </div>
-                <div className="nt-log-box" style={{ maxHeight: 190, overflowY: "auto", fontSize: "0.74rem", padding: 10 }}>
-                  {raw.logs.map((line, i) => (
-                    <div key={i}>{line}</div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
-        {kind === "video" && (
-          <div className="nt-stats-grid" style={{ marginTop: 12 }}>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Resolusi Maks</div>
-              <div className="nt-stat-num">
-                {raw.maxRes || raw.maxResolution || raw.resolution || "240p–2160p"} ({raw.tierLabel || raw.verdict || "Lancar"})
-              </div>
-            </div>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Estimasi Speed</div>
-              <div className="nt-stat-num">
-                ~{numOrNull(raw.measuredMbps ?? raw.estMbps ?? raw.speedMbps) ?? 0} Mbps
-              </div>
-            </div>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Waktu Muat</div>
-              <div className="nt-stat-num">{numOrNull(raw.loadMs ?? raw.loadTimeMs) ?? 0} ms</div>
-            </div>
-            <div className="nt-stat-box">
-              <div className="nt-stat-label">Buffering</div>
-              <div className="nt-stat-num">
-                {raw.bufPct || (raw.bufferPct !== undefined ? `${raw.bufferPct}%` : "0%")}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+    canvas.toBlob((blob) => resolve(blob), mimeType, mimeType === "image/jpeg" ? 0.92 : undefined);
+  });
 }
 
 export default function HistoryHubV2({
@@ -419,100 +191,154 @@ export default function HistoryHubV2({
   onClearAll,
 }) {
   const [tab, setTab] = useState("all");
-  const [downloadFormat, setDownloadFormat] = useState("png");
   const [query, setQuery] = useState("");
-  const [dateIso, setDateIso] = useState("");
-  const [timeStr, setTimeStr] = useState("");
+  const [format, setFormat] = useState("png");
+  const [transferMode, setTransferMode] = useState("with_dl_ul");
   const [selectMode, setSelectMode] = useState(false);
-  const [selectedKeys, setSelectedKeys] = useState([]);
-  const [activeDetail, setActiveDetail] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [detailItem, setDetailItem] = useState(null);
 
-  const normalizedAll = useMemo(() => {
-    const sp = (Array.isArray(speedHistory) ? speedHistory : []).map((x, i) => normalizeEntry("speed", x, i));
-    const mn = (Array.isArray(monitorHistory) ? monitorHistory : []).map((x, i) => normalizeEntry("monitor", x, i));
-    const vd = (Array.isArray(videoHistory) ? videoHistory : []).map((x, i) => normalizeEntry("video", x, i));
-    return [...sp, ...mn, ...vd];
+  const includeTransfer = transferMode === "with_dl_ul";
+
+  const allItems = useMemo(() => {
+    const s = (Array.isArray(speedHistory) ? speedHistory : []).map((x, i) => ({
+      ...x,
+      _id: x.id || `spd-${i}-${x.createdAt || x.checkedAt || ""}`,
+      _kind: "speed",
+    }));
+    const m = (Array.isArray(monitorHistory) ? monitorHistory : []).map((x, i) => ({
+      ...x,
+      _id: x.id || `mon-${i}-${x.createdAt || x.checkedAt || ""}`,
+      _kind: "monitor",
+    }));
+    const v = (Array.isArray(videoHistory) ? videoHistory : []).map((x, i) => ({
+      ...x,
+      _id: x.id || `vid-${i}-${x.createdAt || x.checkedAt || ""}`,
+      _kind: "video",
+    }));
+    return [...s, ...m, ...v];
   }, [speedHistory, monitorHistory, videoHistory]);
 
-  const filtered = useMemo(() => {
+  const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const tf = timeStr.trim().toLowerCase().replace(":", ".");
-    return normalizedAll.filter((item) => {
-      if (tab !== "all" && item.kind !== tab) return false;
-      if (dateIso && item.dateIso !== dateIso) return false;
-      if (tf && !String(item.timeText || "").toLowerCase().replace(":", ".").includes(tf)) return false;
-      if (q && !item.searchText.includes(q)) return false;
-      return true;
+    return allItems.filter((it) => {
+      if (tab === "speed" && it._kind !== "speed") return false;
+      if (tab === "monitor" && it._kind !== "monitor") return false;
+      if (tab === "video" && it._kind !== "video") return false;
+      if (!q) return true;
+      return JSON.stringify(it).toLowerCase().includes(q);
     });
-  }, [normalizedAll, tab, dateIso, timeStr, query]);
+  }, [allItems, tab, query]);
 
-  const toggleKey = (key) => {
-    setSelectedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
-  };
+  const exportItems = useMemo(() => {
+    if (selectedIds.length > 0) return filteredItems.filter((it) => selectedIds.includes(it._id));
+    return filteredItems;
+  }, [filteredItems, selectedIds]);
 
-  const triggerDownloadItem = (item) => {
-    if (downloadFormat === "json") {
-      downloadJson(item.raw, `${item.kind}-${Date.now()}.json`);
-    } else {
-      downloadAsImage(item, downloadFormat);
+  const buildPayload = (items) => {
+    const stamp = Date.now();
+    const cleanList = items.map((it) => sanitizeItemForExport(it, includeTransfer));
+    const prefix = items.length > 1 ? `riwayat_batch_${stamp}` : `riwayat_${stamp}`;
+    if (format === "xml") {
+      const nodes = cleanList
+        .map((it) => {
+          const fields = Object.entries(it)
+            .filter(([k]) => !k.startsWith("_"))
+            .map(([k, v]) => `    <${k}>${escapeXml(Array.isArray(v) ? v.join(" | ") : v)}</${k}>`)
+            .join("\n");
+          return `  <item>\n${fields}\n  </item>`;
+        })
+        .join("\n");
+      return {
+        blob: new Blob(
+          [`<?xml version="1.0" encoding="UTF-8"?>\n<historyReport mode="${escapeXml(transferMode)}">\n${nodes}\n</historyReport>`],
+          { type: "application/xml;charset=utf-8" }
+        ),
+        filename: `${prefix}.xml`,
+      };
     }
+    if (format === "csv") {
+      const headers = includeTransfer
+        ? ["Judul", "Tanggal", "Jam", "Download (Mbps)", "Upload (Mbps)", "Detail"]
+        : ["Judul", "Tanggal", "Jam", "Detail"];
+      const rows = items.map((it) => {
+        const m = getMetrics(it, includeTransfer);
+        return includeTransfer
+          ? [getItemTitle(it), it.checkedDate || "", it.checkedAt || "", m.dl ?? "", m.ul ?? "", m.parts.join(" | ")]
+          : [getItemTitle(it), it.checkedDate || "", it.checkedAt || "", m.parts.join(" | ")];
+      });
+      const csv = [headers, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+      return { blob: new Blob([csv], { type: "text/csv;charset=utf-8" }), filename: `${prefix}.csv` };
+    }
+    if (format === "json") {
+      return {
+        blob: new Blob([JSON.stringify(items.length > 1 ? cleanList : cleanList[0], null, 2)], {
+          type: "application/json;charset=utf-8",
+        }),
+        filename: `${prefix}.json`,
+      };
+    }
+    const lines = [];
+    items.forEach((it, idx) => {
+      const m = getMetrics(it, includeTransfer);
+      lines.push(`${items.length > 1 ? `#${idx + 1} ` : ""}${getItemTitle(it)} (${it.checkedDate || ""} ${it.checkedAt || ""})`);
+      lines.push(m.parts.join(" • ") || "Tanpa Download & Upload");
+    });
+    if (format === "pdf") {
+      return { blob: buildPdfBlob(lines), filename: `${prefix}.pdf` };
+    }
+    return { blob: new Blob([lines.join("\n\n")], { type: "text/plain;charset=utf-8" }), filename: `${prefix}.txt` };
   };
 
-  const triggerDownloadBatch = () => {
-    if (!filtered.length) return;
-    if (downloadFormat === "json") {
-      downloadJson(
-        filtered.map((f) => f.raw),
-        `riwayat-${tab}-${Date.now()}.json`
-      );
+  const handleExport = async (items) => {
+    if (!items || items.length === 0) return;
+    const stamp = Date.now();
+    if (format === "png" || format === "jpg") {
+      const mime = format === "jpg" ? "image/jpeg" : "image/png";
+      const blob = await renderImageBlob(items, includeTransfer, mime);
+      if (blob) triggerDownload(blob, `${items.length > 1 ? "riwayat_batch" : "riwayat"}_${stamp}.${format}`);
       return;
     }
-    filtered.slice(0, 5).forEach((item, idx) => {
-      setTimeout(() => downloadAsImage(item, downloadFormat), idx * 180);
-    });
+    const { blob, filename } = buildPayload(items);
+    triggerDownload(blob, filename);
   };
 
-  const handleDeleteBatch = () => {
-    if (!selectedKeys.length) return;
-    const chosen = normalizedAll.filter((item) => selectedKeys.includes(item.key));
-    if (typeof onDeleteSelected === "function") {
-      onDeleteSelected(chosen, selectedKeys);
-    }
-    setSelectedKeys([]);
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleDeleteSelectedClick = () => {
+    if (!selectMode) return setSelectMode(true);
+    if (selectedIds.length > 0 && typeof onDeleteSelected === "function") onDeleteSelected(selectedIds);
+    setSelectedIds([]);
     setSelectMode(false);
   };
 
-  const handleResetAll = () => {
-    if (typeof onClearAll === "function") {
-      onClearAll(tab);
-    }
-    setSelectedKeys([]);
-    setSelectMode(false);
-  };
-
-  const tabs = [
-    { id: "all", label: `Semua (${normalizedAll.length})` },
-    { id: "speed", label: `Speed (${speedHistory.length})` },
-    { id: "monitor", label: `Monitor (${monitorHistory.length})` },
-    { id: "video", label: `Video (${videoHistory.length})` },
-  ];
+  const formatUpper = format.toUpperCase();
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingBottom: 88 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingBottom: 96 }}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
-        {tabs.map((t) => (
+        {[
+          { key: "all", label: `Semua (${allItems.length})` },
+          { key: "speed", label: `Speed (${speedHistory.length})` },
+          { key: "monitor", label: `Monitor (${monitorHistory.length})` },
+          { key: "video", label: `Video (${videoHistory.length})` },
+        ].map((t) => (
           <button
-            key={t.id}
+            key={t.key}
             type="button"
-            className="ir-pill-btn"
+            onClick={() => setTab(t.key)}
             style={{
-              justifyContent: "center",
-              padding: "8px 6px",
-              fontSize: "0.76rem",
-              borderColor: tab === t.id ? "#ff6b57" : undefined,
-              color: tab === t.id ? "#ff6b57" : undefined,
+              padding: "9px 6px",
+              borderRadius: 999,
+              border: tab === t.key ? "1px solid #ff6b57" : "1px solid #e5ddd2",
+              background: tab === t.key ? "#fff2ef" : "#fffaf5",
+              color: tab === t.key ? "#e04b38" : "#141210",
+              fontWeight: 700,
+              fontSize: "0.74rem",
+              cursor: "pointer",
             }}
-            onClick={() => setTab(t.id)}
           >
             {t.label}
           </button>
@@ -522,209 +348,145 @@ export default function HistoryHubV2({
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
         <button
           type="button"
-          className="ir-pill-btn"
-          style={{ justifyContent: "center", padding: "8px 6px", fontSize: "0.76rem" }}
-          onClick={triggerDownloadBatch}
+          onClick={() => handleExport(exportItems)}
+          disabled={exportItems.length === 0}
+          style={{ padding: "10px 8px", borderRadius: 12, border: "1px solid #e5ddd2", background: "#fffaf5", color: "#141210", fontWeight: 700, fontSize: "0.75rem", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5 }}
         >
-          <Download size={14} /> Unduh ({filtered.length})
+          <Download size={14} /> Unduh ({exportItems.length})
         </button>
 
         <button
           type="button"
-          className="ir-pill-btn"
-          style={{ justifyContent: "center", padding: "8px 6px", fontSize: "0.76rem" }}
-          onClick={() => {
-            if (selectMode && selectedKeys.length > 0) {
-              handleDeleteBatch();
-            } else {
-              setSelectMode((v) => !v);
-              setSelectedKeys([]);
-            }
-          }}
+          onClick={handleDeleteSelectedClick}
+          style={{ padding: "10px 8px", borderRadius: 12, border: "1px solid #e5ddd2", background: selectMode ? "#fff2ef" : "#fffaf5", color: "#141210", fontWeight: 700, fontSize: "0.75rem", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5 }}
         >
-          {selectMode && selectedKeys.length > 0 ? `Hapus (${selectedKeys.length})` : "Pilih Hapus"}
+          {selectMode ? <CheckSquare size={14} /> : <Square size={14} />}
+          {selectMode ? `Hapus (${selectedIds.length})` : "Pilih Hapus"}
         </button>
 
         <button
           type="button"
-          className="ir-pill-btn"
-          style={{ justifyContent: "center", padding: "8px 6px", fontSize: "0.76rem" }}
-          onClick={handleResetAll}
+          onClick={() => typeof onClearAll === "function" && onClearAll()}
+          style={{ padding: "10px 8px", borderRadius: 12, border: "1px solid #e5ddd2", background: "#fffaf5", color: "#141210", fontWeight: 700, fontSize: "0.75rem", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5 }}
         >
           <Trash2 size={14} /> Hapus Semua
         </button>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <span style={{ fontSize: "0.76rem", color: "#57524c", fontWeight: 600 }}>
-          Format Unduh:
-        </span>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, alignItems: "center" }}>
+        <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#141210" }}>Format Unduh:</div>
         <select
-          value={downloadFormat}
-          onChange={(e) => setDownloadFormat(e.target.value)}
-          className="nt-select-light"
-          style={{ width: "auto", minWidth: 120, padding: "6px 10px", fontSize: "0.78rem" }}
+          value={format}
+          onChange={(e) => setFormat(e.target.value)}
+          style={{ padding: "9px 10px", borderRadius: 12, border: "1px solid #e5ddd2", background: "#ffffff", color: "#141210", fontWeight: 700, fontSize: "0.78rem" }}
         >
-          <option value="png">PNG (.png)</option>
-          <option value="jpg">JPG (.jpg)</option>
-          <option value="json">JSON (.json)</option>
+          {FORMAT_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </select>
+
+        <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#141210" }}>Konten Speed:</div>
+        <select
+          value={transferMode}
+          onChange={(e) => setTransferMode(e.target.value)}
+          style={{ padding: "9px 10px", borderRadius: 12, border: "1px solid #e5ddd2", background: "#ffffff", color: "#141210", fontWeight: 700, fontSize: "0.76rem" }}
+        >
+          {TRANSFER_MODES.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
         </select>
       </div>
 
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          background: "#fffaf5",
-          border: "1px solid #e6dfd5",
-          borderRadius: 14,
-          padding: "8px 12px",
-        }}
-      >
-        <Search size={15} color="#6e675f" />
+      <div style={{ position: "relative" }}>
+        <Search size={15} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "#7a7268" }} />
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Cari tanggal, jam, script, resolusi..."
-          style={{ border: "none", background: "transparent", width: "100%", outline: "none", fontSize: "0.82rem", color: "#141210" }}
+          style={{ width: "100%", padding: "10px 12px 10px 36px", borderRadius: 12, border: "1px solid #e5ddd2", background: "#fffaf5", color: "#141210", fontSize: "0.82rem" }}
         />
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <input
-          type="date"
-          value={dateIso}
-          onChange={(e) => setDateIso(e.target.value)}
-          style={{ background: "#fffaf5", border: "1px solid #e6dfd5", borderRadius: 12, padding: "8px 10px", fontSize: "0.8rem", color: "#141210" }}
-        />
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            background: "#fffaf5",
-            border: "1px solid #e6dfd5",
-            borderRadius: 12,
-            padding: "8px 10px",
-          }}
-        >
-          <Clock size={14} color="#6e675f" />
-          <input
-            type="text"
-            value={timeStr}
-            onChange={(e) => setTimeStr(e.target.value)}
-            placeholder="Jam (13.50)"
-            style={{ border: "none", background: "transparent", width: "100%", outline: "none", fontSize: "0.8rem", color: "#141210" }}
-          />
-        </div>
-      </div>
-
-      {filtered.length === 0 ? (
-        <div
-          style={{
-            padding: 24,
-            textAlign: "center",
-            background: "#fffaf5",
-            borderRadius: 18,
-            border: "1px solid #e6dfd5",
-            color: "#6e675f",
-            fontSize: "0.84rem",
-          }}
-        >
-          Tidak ada riwayat yang cocok dengan filter tersebut.
+      {filteredItems.length === 0 ? (
+        <div style={{ padding: 24, borderRadius: 18, background: "#fffaf5", border: "1px solid #e5ddd2", textAlign: "center", fontSize: "0.82rem", color: "#57524c" }}>
+          Belum ada riwayat tersimpan.
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {filtered.map((item) => {
-            const isChecked = selectedKeys.includes(item.key);
-            const IconComp = item.kind === "speed" ? Gauge : item.kind === "monitor" ? Activity : Film;
-
-            return (
-              <div
-                key={item.key}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  if (selectMode) {
-                    toggleKey(item.key);
-                  } else {
-                    setActiveDetail(item);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    if (selectMode) toggleKey(item.key);
-                    else setActiveDetail(item);
-                  }
-                }}
-                style={{
-                  cursor: "pointer",
-                  padding: 13,
-                  borderRadius: 18,
-                  background: isChecked ? "#fff3f0" : "#fffaf5",
-                  border: `1px solid ${isChecked ? "#ff6b57" : "#e6dfd5"}`,
-                  color: "#141210",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                    {selectMode ? (
-                      isChecked ? <CheckSquare size={16} color="#ff6b57" /> : <Square size={16} color="#6e675f" />
-                    ) : (
-                      <IconComp size={15} color="#ff6b57" />
-                    )}
-                    <strong style={{ fontSize: "0.86rem" }}>{item.title}</strong>
-                  </div>
-
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <button
-                      type="button"
-                      className="ir-pill-btn"
-                      style={{ padding: "4px 9px", fontSize: "0.72rem" }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        triggerDownloadItem(item);
-                      }}
-                    >
-                      <Download size={12} /> Unduh ({String(downloadFormat).toUpperCase()})
-                    </button>
-                    {!selectMode && (
-                      <button
-                        type="button"
-                        className="ir-pill-btn"
-                        style={{ padding: "4px 9px", fontSize: "0.72rem" }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActiveDetail(item);
-                        }}
-                      >
-                        <Eye size={12} /> Detail
-                      </button>
-                    )}
-                  </div>
+        filteredItems.map((it) => {
+          const m = getMetrics(it, includeTransfer);
+          const isChecked = selectedIds.includes(it._id);
+          return (
+            <div
+              key={it._id}
+              style={{ padding: 16, borderRadius: 20, background: "#fffaf5", border: isChecked ? "1.5px solid #ff6b57" : "1px solid #e5ddd2", display: "flex", flexDirection: "column", gap: 8 }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+                  {selectMode && <input type="checkbox" checked={isChecked} onChange={() => toggleSelect(it._id)} style={{ marginTop: 4 }} />}
+                  <strong style={{ fontSize: "0.92rem", color: "#141210", lineHeight: 1.35 }}>{getItemTitle(it)}</strong>
                 </div>
-
-                <div style={{ fontSize: "0.74rem", color: "#ff6b57", fontWeight: 700, marginTop: 4 }}>
-                  {item.dateDisplay} • {item.timeText}
-                </div>
-
-                <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "#141210", marginTop: 3 }}>
-                  {item.summaryLine}
-                </div>
-
-                <div style={{ fontSize: "0.75rem", color: "#57524c", marginTop: 2 }}>
-                  {item.subLine}
+                <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    onClick={() => handleExport([it])}
+                    style={{ padding: "7px 10px", borderRadius: 12, border: "1px solid #e5ddd2", background: "#ffffff", color: "#141210", fontWeight: 700, fontSize: "0.72rem", display: "inline-flex", alignItems: "center", gap: 4 }}
+                  >
+                    <Download size={13} /> Unduh ({formatUpper})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDetailItem(it)}
+                    style={{ padding: "7px 10px", borderRadius: 12, border: "1px solid #e5ddd2", background: "#ffffff", color: "#141210", fontWeight: 700, fontSize: "0.72rem", display: "inline-flex", alignItems: "center", gap: 4 }}
+                  >
+                    <Eye size={13} /> Detail
+                  </button>
                 </div>
               </div>
-            );
-          })}
-        </div>
+
+              <div style={{ textAlign: "center", fontSize: "0.76rem", fontWeight: 700, color: "#e04b38", display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}>
+                <Clock size={12} /> {it.checkedDate || "-"} • {it.checkedAt || "-"}
+              </div>
+
+              {includeTransfer && (m.dl !== null || m.ul !== null) && (
+                <div style={{ textAlign: "center", fontSize: "0.88rem", fontWeight: 800, color: "#141210" }}>
+                  {m.dl ?? "--"} Mbps ↓ • {m.ul ?? "--"} Mbps ↑
+                </div>
+              )}
+
+              <div style={{ textAlign: "center", fontSize: "0.76rem", color: "#57524c" }}>
+                {m.parts.length > 0 ? m.parts.join(" • ") : "Mode tanpa Download & Upload"}
+              </div>
+            </div>
+          );
+        })
       )}
 
-      <DetailModal entry={activeDetail} format={downloadFormat} onClose={() => setActiveDetail(null)} />
+      {detailItem && (
+        <div
+          onClick={() => setDetailItem(null)}
+          style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: "100%", maxWidth: 460, maxHeight: "82vh", background: "#fffaf5", color: "#141210", borderRadius: 20, padding: 16, display: "flex", flexDirection: "column", gap: 10 }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <strong style={{ color: "#141210" }}>Detail Riwayat</strong>
+              <button
+                type="button"
+                onClick={() => setDetailItem(null)}
+                style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "6px 10px", borderRadius: 999, border: "1px solid #dfd7cc", background: "#ffffff", color: "#141210", fontSize: "0.74rem", fontWeight: 700 }}
+              >
+                <X size={14} /> Tutup
+              </button>
+            </div>
+            <pre style={{ flex: 1, overflowY: "auto", margin: 0, padding: 10, borderRadius: 12, border: "1px solid #ece5dc", background: "#fcfaf7", color: "#141210", fontSize: "0.72rem", whiteSpace: "pre-wrap" }}>
+              {JSON.stringify(sanitizeItemForExport(detailItem, includeTransfer), null, 2)}
+            </pre>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
