@@ -23,6 +23,7 @@ import SpeedDialHero from "./components/SpeedDialHero";
 import QuickMenuModal from "./components/QuickMenuModal";
 import PacketLogModal from "./components/PacketLogModal";
 import HistoryPanel from "./components/HistoryPanel";
+import MonitorPaketSlotPas from "./components/MonitorPaketSlotPas";
 import VideoTestPage from "./components/VideoTestPage";
 import {
   measurePingJitterLive,
